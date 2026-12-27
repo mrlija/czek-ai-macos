@@ -465,7 +465,7 @@ Nabízí-li některý server zdroje, přibudou nástroje `list_mcp_resources`, `
 
 Úpravy nástrojů `write`, `edit` a `apply_patch` snímky nevolají; snímek zachytí změny až zpracovatel relace.
 
-czek-ai snímky vypíná, když je domovská složka (nebo něco nad ní) git repozitář, když projekt obsahuje vnořené repozitáře (do hloubky 2), nebo když má víc než 8000 neuložených souborů (`src/guard/big-dir.cjs:13` «const MAX_FILES = 8000;»). Dělá to zápisem `snapshot: false` do konfigurace (`src/opencode.js:1009` «applySnapshot(cfg, o.snapshotOff») a hookem `config` v czek-guard pro každou otevřenou složku (`src/guard/index.mjs:523` «config: async (cfg) => { allowOwnDirs(cfg); try { if (noSnapshot»).
+czek-ai snímky vypíná, když je domovská složka (nebo něco nad ní) git repozitář, když projekt obsahuje vnořené repozitáře (do hloubky 2), nebo když má víc než 8000 neuložených souborů (`src/guard/big-dir.cjs:13` «const MAX_FILES = 8000;»). Dělá to zápisem `snapshot: false` do konfigurace (`src/opencode.js:1028` «applySnapshot(cfg, o.snapshotOff») a hookem `config` v czek-guard pro každou otevřenou složku (`src/guard/index.mjs:523` «config: async (cfg) => { allowOwnDirs(cfg); try { if (noSnapshot»).
 
 ## 21. Formátování po úpravě (`format/`)
 
@@ -523,21 +523,21 @@ Zapíná se `applyFullAuto(cfg, !!o.fullAuto, o.todo === true)` (`src/opencode.j
 
 ### 23.2 Seznam úkolů a nástroje vypnuté v konfiguraci
 
-- `todowrite`: `applyTodo` nastaví `tools.todowrite = false`, pokud není `o.todo === true` (`src/opencode.js:662` «function applyTodo(cfg, on)», `src/opencode.js:664` «else t.todowrite = false;»). Klíč `tools` se převede na oprávnění `deny` (kapitola 2.3), takže se nástroj do požadavku na model neposílá.
-- `omniroute_sync_models: false` (`src/opencode.js:970` «omniroute_sync_models: false»). Nástroj z pluginu OmniRoute se tím vypne.
+- `todowrite`: `applyTodo` nastaví `tools.todowrite = false`, pokud není `o.todo === true` (`src/opencode.js:681` «function applyTodo(cfg, on)», `src/opencode.js:683` «else t.todowrite = false;»). Klíč `tools` se převede na oprávnění `deny` (kapitola 2.3), takže se nástroj do požadavku na model neposílá.
+- `omniroute_sync_models: false` (`src/opencode.js:989` «omniroute_sync_models: false»). Nástroj z pluginu OmniRoute se tím vypne.
 
 ### 23.3 Kontroloví subagenti
 
-`reviewerAgents` (`src/opencode.js:674` «function reviewerAgents(strong, alt)») vytvoří `reviewer` a `reviewer-alt` s režimem `subagent`, `steps: 12` a oprávněními `edit: deny`, `write: deny`, `bash: allow` (`src/opencode.js:677` «const permission = { edit: 'deny', write: 'deny'»). Prompt začíná `You are a strict, independent code reviewer.` a výsledek má být `PASS`, nebo `FAIL` s číslovaným seznamem. Zapíná se, pokud `o.reviewer !== false` (`src/opencode.js:969` «applyReviewers(cfg, o.reviewer !== false»); modely: výchozí a `opencode-omniroute/zdarma-high`.
+`reviewerAgents` (`src/opencode.js:693` «function reviewerAgents(strong, alt)») vytvoří `reviewer` a `reviewer-alt` s režimem `subagent`, `steps: 12` a oprávněními `edit: deny`, `write: deny`, `bash: allow` (`src/opencode.js:696` «const permission = { edit: 'deny', write: 'deny'»). Prompt začíná `You are a strict, independent code reviewer.` a výsledek má být `PASS`, nebo `FAIL` s číslovaným seznamem. Zapíná se, pokud `o.reviewer !== false` (`src/opencode.js:988` «applyReviewers(cfg, o.reviewer !== false»); modely: výchozí a `opencode-omniroute/zdarma-high`.
 
 ### 23.4 Hooky czek-guard
 
-Plugin `CzekGuard` (`src/guard/index.mjs:89` «export const CzekGuard = async (ctx, options) => {») se do OpenCode zapisuje jako plugin ze složky `plugins/czek-guard` (`src/opencode.js:568` «const GUARD_DIR = () => path.join(CONFIG_DIR()»). Obsluhuje `tool.definition`, `tool.execute.before` a `tool.execute.after`. Podrobný popis je v `08-guard-nastroje.md`; zde jen to, co mění nástroje:
+Plugin `CzekGuard` (`src/guard/index.mjs:89` «export const CzekGuard = async (ctx, options) => {») se do OpenCode zapisuje jako plugin ze složky `plugins/czek-guard` (`src/opencode.js:587` «const GUARD_DIR = () => path.join(CONFIG_DIR()»). Obsluhuje `tool.definition`, `tool.execute.before` a `tool.execute.after`. Podrobný popis je v `08-guard-nastroje.md`; zde jen to, co mění nástroje:
 
 - `before`: opraví argumenty podle aliasů a typů (`fixArgs`, `src/guard/args.mjs:21` «export function fixArgs(tool, args)»); zablokuje `bash` s prohledáním celého disku (`wholeDisk`) a příkazy, které by ukončily všechny procesy daného typu (`wideKill`); u `bash` s příkazem odpovídajícím `BUILD` nastaví timeout `BUILD_TIMEOUT` = 600 000 ms (`src/guard/index.mjs:103` «const BUILD_TIMEOUT = 600000;»); blokuje zástupný komentář místo kódu (`lazy.mjs`, dvakrát, potřetí se pustí); u `edit` opraví `oldString` podle souboru (`fixEdit`, `src/guard/edit-fix.mjs:10` «const LIMIT = 0.1;»); u `write` na cizí soubor, který model neviděl, vytvoří zálohu (`blind-write`).
 - `after`: zkrátí výstup (`g.shrink`), u `bash` tvarování výpisu (`shapeShell`, `src/guard/shape.mjs:13` «const LIMIT = 12000, VIEW_LIMIT = 24000, LINE = 1500;»), u `edit`/`multiedit` přidá `editResult` (čísla řádků po úpravě, nejvýš 1100 znaků; `src/guard/shape.mjs:54`), po úpravě spustí kontrolu kompilátoru (`autoCheck`) a u HTML audit stránky, připomíná `read_many` a jednotné úpravy (každá třetí série čtení; každá druhá úprava série, `src/guard/index.mjs:1001` «if (streak && streak % 3 === 0)»).
 
-Kromě popsaných úprav přesouvá `applyCodeMode` (`src/opencode.js:766` «function applyCodeMode(cfg, on)») MCP servery z konfigurace OpenCode do czek-guard, který je nabízí jako dva nástroje `mcp_search` a `mcp_execute` (`src/guard/codemode.mjs:187` «mcp_search: plug.tool({»).
+Kromě popsaných úprav přesouvá `applyCodeMode` (`src/opencode.js:785` «function applyCodeMode(cfg, on)») MCP servery z konfigurace OpenCode do czek-guard, který je nabízí jako dva nástroje `mcp_search` a `mcp_execute` (`src/guard/codemode.mjs:187` «mcp_search: plug.tool({»).
 
 ### 23.5 Další nástroje z pluginů czek-guard
 

@@ -505,9 +505,23 @@ Respond terse like smart caveman. All technical substance stay, only fluff die. 
 Full sentences for: security warnings, irreversible actions, steps whose order matters, a confused user, questions to the user, and everything stored outside the chat (code, comments, commits, docs, messages).
 `;
 }
+const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
+const SHELL_TIP = IS_WIN
+  ? '- Shell: the bash tool runs Git Bash on Windows, not PowerShell. Use forward slashes in paths. Set environment variables bash-style (`VAR=value command`), never `$env:VAR=...`. Windows commands called directly need doubled slashes for flags (`taskkill //F //PID 123`). Inside `cmd //c "..."` use normal single slashes (`cmd //c "taskkill /F /PID 123"`).'
+  : IS_MAC
+    ? '- Shell: the bash tool runs bash on macOS (zsh is the interactive shell). Use Unix paths (`/Users/...`, `~`). Environment variables are bash-style (`VAR=value command`). Do not use PowerShell or cmd syntax.'
+    : '- Shell: the bash tool runs bash on Linux. Use Unix paths (`/home/...`, `~`). Environment variables are bash-style (`VAR=value command`). Do not use PowerShell or cmd syntax.';
+const KILL_TIP = IS_WIN
+  ? '- Never kill processes by name (`taskkill //IM node.exe`, `killall node`, `Stop-Process -Name node`). That also kills the tools you are running on (the model router, other apps). Kill only the PID you started, found with `netstat -ano | grep :PORT` or from the log.'
+  : '- Never kill processes by name (`killall node`, `pkill -f node`, `taskkill //IM node.exe`). That also kills the tools you are running on (the model router, other apps). Kill only the PID you started, found with `lsof -nP -iTCP:PORT -sTCP:LISTEN` (macOS) / `ss -ltnp` (Linux) or from the log.';
+// look (snímek okna) je na Windows a na macOS; na Linuxu ho guard nenačítá.
+const LOOK_TIP = IS_WIN || IS_MAC
+  ? '- After GUI changes start the app and inspect it with `look` (ask about the change) or `browser open app=…`. Fix visible issues and check again.' + (IS_MAC ? ' The first capture needs Screen Recording permission for czek-ai.' : '')
+  : '- Linux has no `look` tool. Check GUI changes with a browser screenshot or ask the user to describe what they see.';
 const AGENT_TIPS = `# Working rules (added by Zdarma)
-- Shell: bash is Git Bash on Windows, not PowerShell. Forward slashes in paths, \`VAR=value cmd\`, never \`$env:VAR=...\`. Windows commands called directly double flag slashes (\`taskkill //F //PID 123\`); inside \`cmd //c "..."\` use single slashes.
-- Never kill processes by name (\`taskkill //IM node.exe\`, \`killall node\`), it kills your tools too. Kill only the PID you started.
+${SHELL_TIP}
+${KILL_TIP}
 - Slow, finite commands: bash stops after 2 minutes by default, but \`cargo build --release\`, \`npx tauri build\` or the first \`npm install\` take 3–15 minutes. Pass the bash \`timeout\` in milliseconds (\`600000\` = 10 min) and wait for the exit status. Redirect verbose ones with \`> build.log 2>&1\` and inspect the log (\`tail -40 build.log\`) in a separate command. Never sleep longer than 60 s.
 - Start an app or dev server with its plain command (npm run dev, cargo run), without shell backgrounding, sleep or timeout. A recognized launch runs in the background when czek-guard is enabled and you get a log path: read the log instead of relaunching.
 - Get the full list of compile or test errors once, fix all of them (several edits in one response), then check again. Copy oldString exactly from what you read; if an edit fails, read that part again instead of guessing.
@@ -517,7 +531,8 @@ const AGENT_TIPS = `# Working rules (added by Zdarma)
 - Dependencies: \`cargo add <crate>\`, \`npm install <pkg>\`, never versions from memory. Frameworks: the official scaffolder with its no-prompt flags (\`npm create tauri-app@latest app -- --template vanilla --manager npm --yes\`, \`cargo tauri init --ci\`; a prompt would hang the shell), keep its layout, do not hand-write \`tauri.conf.json\` or icons.
 - Iterate in debug (\`cargo build\`, \`npm run dev\`); a release build only once at the end.
 - Keep reasoning short. Write a large file in several smaller write/edit calls (output-token limit per reply).
-- For an app with a window, "it built and started" is not "it works". After any change to a GUI start it and look at it: \`look\` (screenshot described by a vision model) or \`browser open app=…\`. A blank window means a JavaScript error at startup: load the app-debugging skill, its \`scripts/cdp-console.cjs --dist ./dist\` prints the exception. Never say a GUI works without having looked.
+${LOOK_TIP}
+- For a blank window, check for a JavaScript error at startup: load the app-debugging skill, its \`scripts/cdp-console.cjs --dist ./dist\` prints the exception. Never say a GUI works without having looked.
 - Images the user sends reach you as text: the file is saved in the project (\`.czek/obrazky/…\`) and a vision model describes it.
 - When you finish something the user opens or runs, end your reply with its full path.
 
@@ -532,10 +547,14 @@ const AGENT_TIPS = `# Working rules (added by Zdarma)
 const SYSTEM_FILE = () => path.join(CONFIG_DIR(), 'czek-system.md');
 function systemContext(i) {
   const L = ['# This computer and its user (detected by czek-ai)'];
-  if (i.os) L.push(`- OS: ${i.os}. A Windows path like C:\\Users\\x is /c/Users/x inside the bash tool.`);
-  if (i.shell) L.push(`- The bash tool runs Git Bash (${i.shell}): ls, cat, grep, find, sed, curl work. PowerShell and cmd syntax do not.`);
+  if (i.os) L.push(`- OS: ${i.os}.` + (IS_WIN
+    ? ' A Windows path like C:\\Users\\x is /c/Users/x inside the bash tool.'
+    : ' Paths are Unix-style; ~ means the home folder.'));
+  if (i.shell) L.push(IS_WIN
+    ? `- The bash tool runs Git Bash (${i.shell}): ls, cat, grep, find, sed, curl work. PowerShell and cmd syntax do not.`
+    : `- The bash tool runs bash (${i.shell}; ${IS_MAC ? 'macOS' : 'Linux'}): ls, cat, grep, find, sed, curl work. PowerShell and cmd syntax do not.`);
   L.push('- There is no `ls` or `list` tool. List files with the glob tool or with `ls` in the bash tool.');
-  if (i.user) L.push(`- User: Windows account "${i.user}", home ${i.home} (~ in bash).`);
+  if (i.user) L.push(`- User: ${IS_WIN ? 'Windows' : IS_MAC ? 'macOS' : 'Linux'} account "${i.user}", home ${i.home} (~ in bash).`);
   const dirs = [['Desktop', i.desktop], ['Documents', i.documents], ['Downloads', i.downloads]].filter(([, d]) => d);
   if (dirs.length) L.push(`- User folders: ${dirs.map(([n, d]) => `${n} ${d}`).join(', ')}.`);
   if (i.locale) L.push(`- System language: ${i.locale}. Reply in the language the user writes in.`);
