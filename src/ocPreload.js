@@ -2541,12 +2541,12 @@ function initActivities() {
     queued = true;
     requestAnimationFrame(() => { queued = false; sync(); });
   };
-  const relevant = node => node.nodeType === 1 &&
-    (node.matches(ASSISTANT_TIMELINE) || node.querySelector(ASSISTANT_TIMELINE));
+  const watched = PREFS.lang === 'cs' ? ASSISTANT_TIMELINE + ', [data-session-title]' : ASSISTANT_TIMELINE;
+  const relevant = node => node.nodeType === 1 && (node.matches(watched) || node.querySelector(watched));
   new MutationObserver(records => {
     if (records.some(r => {
       const target = r.target.nodeType === 1 ? r.target : r.target.parentElement;
-      return !!target?.closest(ASSISTANT_TIMELINE) ||
+      return !!target?.closest(watched) ||
         (r.type === 'childList' && [...r.addedNodes, ...r.removedNodes].some(relevant));
     })) schedule();
   }).observe(document.body, {childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['data-run','data-active','data-timeline-part-id']});

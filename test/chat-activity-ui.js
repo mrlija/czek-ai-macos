@@ -23,7 +23,9 @@ const page = `<!doctype html><meta charset="utf-8">
   <div data-component="session-prompt-dock"><div class="max-w-200"><form>
   <div data-component="prompt-input" contenteditable="true">Write a message</div></form></div></div></main>`;
 const server = http.createServer((req, res) => res.writeHead(200, {'content-type':'text/html; charset=utf-8'}).end(page));
-ipcMain.on('oc:prefs', e => { e.returnValue = {lang:'en',presets}; });
+let lang = 'en';
+ipcMain.on('oc:prefs', e => { e.returnValue = {lang,presets}; });
+for (const name of ['oc:trust', 'oc:result']) ipcMain.handle(name, () => null);
 for (const name of ['presets:extras:get','presets:extras:set','oc:active','oc:blank','fc:url','fr:status','br:state','app:update','app:brainstorm']) {
   ipcMain.handle(name, () => ({}));
 }
@@ -91,6 +93,16 @@ const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
   assert.equal(await visibility('css1'),true);
   await js('void '+ui+'.click()');
   assert.equal(await visibility('css2'),false);
+  // Nadpis vzniká i bez odpovědi asistenta. Jeho překlad nesmí čekat na změnu časové osy.
+  for (lang of ['en', 'cs']) {
+    await win.loadURL('http://127.0.0.1:'+server.address().port+'/fixture/session/ses_2');
+    await js(`document.body.insertAdjacentHTML('afterbegin','<div data-session-title><h1 data-slot="session-title-child">New session</h1></div>')`);
+    const title = 'document.querySelector("h1")';
+    await settle(title + '.textContent === ' + JSON.stringify(lang === 'cs' ? 'Nový chat' : 'New session'));
+    await js(title + '.textContent = "Můj projekt"');
+    await wait(100);
+    assert.equal(await js(title + '.textContent'), 'Můj projekt');
+  }
   win.destroy();
   server.close();
   console.log('chat activity UI OK (welcome placement, disclosure, live status, errors, questions, permissions)');
