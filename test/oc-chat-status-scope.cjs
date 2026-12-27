@@ -14,19 +14,21 @@ function fixture(){
  const add={setAttribute(){},querySelector:()=>({})};
  const root={querySelector:q=>q==='[data-czek-list]'?list:add,querySelectorAll:()=>[]};
  const row=id=>({id,title:id,directory:id.slice(-1),time:{updated:Date.now()}});
- const c={location,AbortController,performance:{now:()=>now},setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:now+ms});return timerId;},clearTimeout:id=>timers.delete(id),localStorage:{getItem:()=>null},VIEW:'fixture',document,menuButton:null,showOlder:false,T:{},el,tx:s=>s,folder:s=>s,b64:s=>s,root,
+ const c={location,AbortController,performance:{now:()=>now},setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:now+ms});return timerId;},clearTimeout:id=>timers.delete(id),localStorage:{getItem:()=>null,setItem(){}},document,menuButton:null,T:{folders:'Folders',openFolder:'Open folder',showMore:'More',showLess:'Less',now:'now',month:'mo',newChat:'New chat'},el,tx:s=>s,folder:s=>s,b64:s=>s,root,
   here:()=>({dir:directory(),id:location.pathname.split('/')[3]||''}),tick:()=>c.fillActual(root),fetch:async(url,options)=>{
    calls.push(url);signals.push(options?.signal);
    if(url.startsWith('/experimental/session'))return {ok:true,json:async()=>[row('chat-A'),row('chat-B')]};
+   if(url.startsWith('/project'))return {ok:true,json:async()=>[]};
    return body();
   }};
- vm.runInNewContext(clip('  let view =','  // jméno')+clip('  const isBusy =','  // pravý panel')+';globalThis.loadActual=load;globalThis.fillActual=fill;',c);
- const badged=id=>Boolean(list.nodes?.find(n=>n.attrs?.['data-czek-chat-id']===id)?.children[0].children.some(n=>Object.hasOwn(n.attrs,'data-czek-busy')));
+ vm.runInNewContext(clip('  let known = false','  // jméno')+clip('  const isBusy =','  // pravý panel')+';globalThis.loadActual=load;globalThis.fillActual=fill;',c);
+ const findRow=(nodes,id)=>{for(const n of nodes||[]){if(n?.attrs?.['data-czek-chat-id']===id)return n;const hit=findRow(n?.children,id);if(hit)return hit;}};
+ const badged=id=>Boolean(findRow(list.nodes,id)?.children[0].children.some(n=>Object.hasOwn(n.attrs,'data-czek-busy')));
  return {load:c.loadActual,paint:()=>c.fillActual(root),route:(dir,id='x')=>{location.pathname=dir?'/'+dir+'/session/'+id:'/';},
   status(value){statuses.push({ok:true,json:async()=>value});},
   failStatus(){statuses.push({ok:false});},
   delayedStatus(){const requested=deferred(),answer=deferred();statuses.push({ok:true,json:()=>{requested.resolve();return answer.promise;}});return {requested:requested.promise,answer:answer.resolve};},
-  calls,badged,row:id=>list.nodes?.find(n=>n.attrs?.["data-czek-chat-id"]===id),aborted:()=>signals[0]?.aborted===true,signalFor:i=>signals[i],pendingTimers:()=>timers.size,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}}};
+  calls,badged,row:id=>findRow(list.nodes,id),aborted:()=>signals[0]?.aborted===true,signalFor:i=>signals[i],pendingTimers:()=>timers.size,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}}};
 }
 test('switching project immediately stops showing an old project working, including when status is unavailable',async()=>{
  const x=fixture();x.status({'chat-A':{type:'busy'}});await x.load();assert.equal(x.badged('chat-A'),true);
@@ -83,11 +85,11 @@ test('a same-directory stalled reply stops blocking later refreshes after ten se
  const x=fixture(),hold=x.delayedStatus();
  const a=x.load();await hold.requested;
  try {
-  x.advance(9999);await x.load();assert.equal(x.calls.length,2);
+  x.advance(9999);await x.load();assert.equal(x.calls.length,3);
   x.advance(1);
   assert.equal(x.aborted(),true);
   x.status({'chat-A':{type:'retry'}});await x.load();
-  assert.equal(x.badged('chat-A'),true);assert.equal(x.calls.length,4);
+  assert.equal(x.badged('chat-A'),true);assert.equal(x.calls.length,6);
  } finally {
   hold.answer({});await a;
  }
@@ -100,7 +102,7 @@ test('switching directories clears the old deadline without shortening the new o
  x.route('B');const fresh=x.delayedStatus(),b=x.load();await fresh.requested;
  try {
   assert.equal(x.pendingTimers(),1);
-  x.advance(1000);assert.equal(x.signalFor(2).aborted,false);
+  x.advance(1000);assert.equal(x.signalFor(5).aborted,false);
   const count=x.calls.length;await x.load();assert.equal(x.calls.length,count);
  } finally {
   fresh.answer({'chat-B':{type:'busy'}});old.answer({});await Promise.all([a,b]);

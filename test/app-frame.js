@@ -9,7 +9,20 @@ const frame = require('../src/winFrame');
 assert.deepEqual(frame.overlayOf('rgb(31, 30, 29)'), { color: '#1f1e1d', symbolColor: '#c6c8ca', height: 40 });
 assert.equal(frame.overlayOf('rgb(250, 249, 245)').symbolColor, '#36393e', 'světlé pozadí → tmavé ikony');
 for (const bad of ['', null, 'red', 'url(x)', 'javascript:1']) assert.equal(frame.overlayOf(bad), null);
-if (process.platform !== 'win32') { assert.deepEqual(frame.frameOptions('rgb(0,0,0)'), {}); console.log('winFrame OK (jen Windows má okno bez lišty)'); process.exit(0); }
+if (process.platform === 'darwin') {
+  assert.ok(frame.on());
+  const o = frame.frameOptions('rgb(0,0,0)');
+  assert.equal(o.titleBarStyle, 'hiddenInset');
+  assert.equal(o.trafficLightPosition.x, 16);
+  assert.equal(o.trafficLightPosition.y, 14);
+  assert.match(frame.OC_FRAME_CSS, /--czek-tl: 78px/);
+  assert.match(frame.OC_FRAME_CSS, /padding-left: var\(--czek-tl\) !important/);
+  assert.doesNotMatch(frame.OC_FRAME_CSS, /margin-left: var\(--czek-tl\)/);
+  assert.doesNotMatch(frame.OC_FRAME_CSS, /data-czek-chats\] \{ top: 40px/);
+  console.log('winFrame OK (macOS sjednocená lišta)');
+  process.exit(0);
+}
+if (process.platform !== 'win32') { assert.deepEqual(frame.frameOptions('rgb(0,0,0)'), {}); console.log('winFrame OK (rámeček jen Windows a macOS)'); process.exit(0); }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {

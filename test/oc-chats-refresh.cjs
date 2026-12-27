@@ -15,10 +15,11 @@ function fixture(){
  const root={querySelector:q=>q==='[data-czek-list]'?list:add,querySelectorAll:()=>[]};
  const chat={id:'one',title:'One',directory:'project',time:{updated:Date.now()}};
  const chatMenu=el('menu',{},el('menuitem'));
- const c={here:()=>({id:'one',dir:'project'}),document,showOlder:false,known:true,view:'chats',el,b64:s=>s,folder:s=>s,tx:s=>s,T:{},chats:[chat],isBusy:()=>busy,chatMenu,get menuButton(){return menuButton},closeChatMenu(){menuOpen=false;menuButton=null;if(chatMenu.contains(active))active=null}};
+ const c={here:()=>({id:'one',dir:'project'}),document,known:true,el,b64:s=>s,folder:s=>s,tx:s=>s,T:{folders:'Folders',openFolder:'Open folder',showMore:'More',showLess:'Less',now:'now',month:'mo'},chats:[chat],projects:[],openFolders:{},moreIn:{},isRootDir:()=>false,ago:()=>'1m',localStorage:{setItem(){}},location:{assign(){}},window:{},isBusy:()=>busy,chatMenu,get menuButton(){return menuButton},closeChatMenu(){menuOpen=false;menuButton=null;if(chatMenu.contains(active))active=null}};
  vm.runInNewContext(src.slice(start,end)+';globalThis.testFill=fill;',c);
  const refresh=()=>c.testFill(root);refresh();
- const row=()=>list.children.find(n=>n.attrs?.['data-czek-chat-row']==='');
+ const findRow=(nodes)=>{for(const n of nodes||[]){if(n?.attrs?.['data-czek-chat-row']==='')return n;const hit=findRow(n?.children);if(hit)return hit;}};
+ const row=()=>findRow(list.children);
  return {refresh,row,chat,add,busy:v=>{busy=v},remove:()=>{c.chats=[]},get active(){return active},get menuOpen(){return menuOpen},openMenu(){menuOpen=true;menuButton=row().children[1];chatMenu.children[0].focus()},list};
 }
 test('keep keyboard focus on the same chat link across sidebar refresh',()=>{
@@ -45,6 +46,6 @@ test('background busy updates refresh only the indicator without replacing a cha
  x.busy(true);x.refresh();
  assert.equal(x.row(),row);assert.equal(x.menuOpen,true);assert.equal(x.active,active);
  assert.equal(row.children[0].children.filter(c=>c.hasAttribute('data-czek-busy')).length,1);
- x.refresh();assert.equal(row.children[0].children.length,2);
- x.busy(false);x.refresh();assert.equal(x.row(),row);assert.equal(row.children[0].children.length,1);
+ x.refresh();assert.equal(row.children[0].children.length,3);
+ x.busy(false);x.refresh();assert.equal(x.row(),row);assert.equal(row.children[0].children.length,2);
 });

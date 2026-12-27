@@ -1,14 +1,15 @@
 'use strict';
 // Panely okna OpenCode jako v Claude (uživatel 10. 12. 2026: „nechci na straně sessions, ale rovnou chats“, hledání
 // nad levý panel, pravý panel o polovinu užší).
-// Vlevo: hledání, Nový chat a jeden seznam chatů ze všech složek (GET /experimental/session). Původní panel po
-// složkách projektů je pod přepínačem Chaty | Složky. Vpravo: poloviční šířka s vlastním tažením – OpenCode mu
-// rezervuje aspoň 480 px (800 px při srovnání vedle sebe), proto se šířka nenastavuje přes něj.
+// Vlevo: Nový chat, hledání, nastavení a jeden seznam, kde složky a chaty patří k sobě (složka, pod ní její
+// chaty). Panel je 260 px, sahá pod lištu a šířka se při otevření i zavření plynule mění. Vpravo: poloviční
+// šířka s vlastním tažením – OpenCode mu rezervuje aspoň 480 px (800 px při srovnání vedle sebe), proto se
+// šířka nenastavuje přes něj.
 // chatsScript() vkládá main.js do stránky (executeJavaScript), CHATS_CSS je součást LOOK_CSS v ocLook.js.
 
 const TEXT = {
-  cs: { search: 'Hledat', newChat: 'Nový chat', chats: 'Chaty', folders: 'Složky', today: 'Dnes', yesterday: 'Včera', week: 'Posledních 5 dní', older: 'Starší', showMore: 'Zobrazit více', showLess: 'Skrýt starší', empty: 'Zatím žádné chaty', loading: 'Načítám chaty…', settings: 'Nastavení', help: 'Pomoc', profile: 'Profil', more: 'Zobrazit všechno', less: 'Skrýt podrobnosti', running: 'pracuje', resize: 'Tažením změníš šířku, dvojklik vrátí výchozí' },
-  en: { search: 'Search', newChat: 'New chat', chats: 'Chats', folders: 'Folders', today: 'Today', yesterday: 'Yesterday', week: 'Last 5 days', older: 'Older', showMore: 'Show more', showLess: 'Show less', empty: 'No chats yet', loading: 'Loading chats…', settings: 'Settings', help: 'Help', profile: 'Profile', more: 'Show everything', less: 'Hide details', running: 'working', resize: 'Drag to resize, double-click to reset' },
+  cs: { search: 'Hledat', newChat: 'Nový chat', chats: 'Chaty', folders: 'Složky', showMore: 'Více', showLess: 'Méně', empty: 'Zatím žádné chaty', loading: 'Načítám chaty…', settings: 'Nastavení', help: 'Pomoc', profile: 'Profil', more: 'Zobrazit všechno', less: 'Skrýt podrobnosti', running: 'pracuje', resize: 'Tažením změníš šířku, dvojklik vrátí výchozí', now: 'teď', month: 'měs', back: 'Zpět', forward: 'Vpřed' },
+  en: { search: 'Search', newChat: 'New chat', chats: 'Chats', folders: 'Folders', showMore: 'More', showLess: 'Less', empty: 'No chats yet', loading: 'Loading chats…', settings: 'Settings', help: 'Help', profile: 'Profile', more: 'Show everything', less: 'Hide details', running: 'working', resize: 'Drag to resize, double-click to reset', now: 'now', month: 'mo', back: 'Back', forward: 'Forward' },
 };
 
 // Běží ve stránce (serializuje se přes toString), nesmí používat nic z okolí.
@@ -17,7 +18,7 @@ function page(T) {
   window.__czekChats = true;
   const en = T.chats === 'Chats';
   const tx = (english, czech) => en ? english : czech;
-  const VIEW = 'czek.sidebarView';
+  const OPEN = 'czek.sidebarFolders';
   const SIDE = 'czek.sidePanelWidth';
   const b64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const unb64 = (s) => { try { return new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))); } catch { return ''; } };
@@ -29,12 +30,27 @@ function page(T) {
     e.append(...kids);
     return e;
   };
-  let view = localStorage.getItem(VIEW) === 'folders' ? 'folders' : 'chats';
   // seznam z minula hned, čerstvý přijde za chvíli; dokud nedorazí, „žádné chaty“ netvrdit (server při startu i vteřiny mlčí)
   const CACHE = 'czek-chats-cache';
   let known = false;
   let chats = [];
+  let projects = [];
   try { const c = JSON.parse(localStorage.getItem(CACHE) || '[]'); if (Array.isArray(c)) chats = c.filter((x) => x && x.id && x.time); } catch {}
+  let openFolders = {};
+  try { const saved = JSON.parse(localStorage.getItem(OPEN) || '{}'); if (saved && typeof saved === 'object' && !Array.isArray(saved)) openFolders = saved; } catch {}
+  const moreIn = {};
+  const isRootDir = (d) => d === '/' || /^[A-Za-z]:[\\/]?$/i.test(d);
+  const ago = (t) => {
+    const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    if (s < 45) return T.now;
+    const m = Math.max(1, Math.round(s / 60));
+    if (m < 60) return m + 'm';
+    const h = Math.round(m / 60);
+    if (h < 24) return h + 'h';
+    const d = Math.round(h / 24);
+    if (d < 45) return d + 'd';
+    return Math.round(d / 30) + T.month;
+  };
   let busy = {};
   let busyDir = '';
   let busyUntil = 0;
@@ -75,6 +91,10 @@ function page(T) {
         known = true;
         try { localStorage.setItem(CACHE, JSON.stringify(chats.slice(0, 80).map(({ id, title, directory, time }) => ({ id, title, directory, time })))); } catch {}
       }
+      const pr = await fetch('/project', options);
+      const listed = pr.ok ? await pr.json() : null;
+      if (!isCurrent()) return;
+      if (Array.isArray(listed)) projects = listed.filter((p) => p && (p.worktree || p.directory) && !isRootDir(p.worktree || p.directory));
       if (dir) {
         const st = await fetch('/session/status?directory=' + encodeURIComponent(dir), options);
         const snapshot = st.ok ? await st.json() : null;
@@ -116,14 +136,9 @@ function page(T) {
     document.addEventListener(type, (e) => outsideProfileMenu?.(e.target));
   }
   const build = (nav) => {
-    const search = el('button', { type: 'button', 'data-czek-search': '' }, el('span', {}, T.search), el('kbd', {}, 'Ctrl+P'));
+    const search = el('button', { type: 'button', 'data-czek-search': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.search), el('kbd', {}, 'Ctrl+P'));
     search.addEventListener('click', () => document.querySelector('header button:has([data-component="keybind"])')?.click());
-    const tabs = el('div', { 'data-czek-tabs': '' });
-    for (const v of ['folders', 'chats']) {
-      const b = el('button', { type: 'button', 'data-view': v }, T[v]);
-      b.addEventListener('click', () => { view = v; localStorage.setItem(VIEW, v); tick(); });
-      tabs.append(b);
-    }
+    const settings = el('button', { type: 'button', 'data-czek-nav-settings': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.settings));
     // dole jen Profil; po kliknutí nabídka jako v Claude (i s položkami dřívější horní lišty okna)
     const menu = el('div', { 'data-czek-menu': '', role: 'menu', 'aria-label': T.profile, hidden: '' });
     const profile = el('button', { type: 'button', 'data-czek-profile': '', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, el('i', { 'aria-hidden': 'true' }, T.profile[0]), el('span', {}, T.profile));
@@ -152,6 +167,7 @@ function page(T) {
     };
     // klíče, zobrazení i zbytek dřívější horní lišty je v nastavení (src/ocSettings.js)
     const settingsAt = (s) => (window.__czekOpenSettings ? window.__czekOpenSettings(s) : railClick(nav, 'settings-gear'));
+    settings.addEventListener('click', () => settingsAt('general'));
     item(T.settings, () => settingsAt('general'));
     item(T.help, () => railClick(nav, 'help'));
     const context = el('button', { type: 'button', 'data-czek-context': '', hidden: '',
@@ -184,11 +200,11 @@ function page(T) {
       items[next]?.focus({ preventScroll: true });
     });
     const root = el('div', { 'data-czek-chats': '' },
-      el('a', { 'data-czek-new': '', 'data-czek-only-chats': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.newChat), el('small', {})),
+      el('a', { 'data-czek-new': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.newChat)),
       search,
-      tabs,
-      el('div', { 'data-czek-list': '', 'data-czek-only-chats': '' }),
-      el('div', { 'data-czek-foot': '', 'data-czek-only-chats': '' }, menu, profile, context));
+      settings,
+      el('div', { 'data-czek-list': '' }),
+      el('div', { 'data-czek-foot': '' }, menu, profile, context));
     nav.append(root);
     paintProfile();
     return root;
@@ -321,7 +337,6 @@ function page(T) {
     chatMenu.firstElementChild.focus({ preventScroll: true });
   }
 
-  let showOlder = false;
   const isBusy = (id, dir) => {
     const type = dir && busyDir === dir && performance.now() < busyUntil ? busy[id]?.type : null;
     return type === 'busy' || type === 'retry';
@@ -333,26 +348,28 @@ function page(T) {
   };
   const fill = (root) => {
     const cur = here();
-    const day = new Date().setHours(0, 0, 0, 0);
-    // Use local calendar days: a day can span 23 or 25 hours at a DST change.
-    const daysAgo = (n) => { const d = new Date(day); return d.setDate(d.getDate() - n); };
-    const yesterday = daysAgo(1);
-    const fiveDays = daysAgo(4); // today + 4 previous days = last 5 calendar days
-    // čas chatu se při práci agenta mění pořád; překreslit jen když se změní skupina nebo pořadí (jinak by se zavírala otevřená nabídka chatu)
-    const groupOf = (t) => (t >= day ? T.today : t >= yesterday ? T.yesterday : t >= fiveDays ? T.week : T.older);
-    const key = JSON.stringify([view, cur, day, showOlder, chats.map((c) => [c.id, c.directory, c.title, groupOf(c.time.updated)])]);
+    const dirs = [];
+    const seen = new Set();
+    const remember = (dir) => { if (dir && !isRootDir(dir) && !seen.has(dir)) { seen.add(dir); dirs.push(dir); } };
+    remember(cur.dir);
+    for (const c of chats) remember(c.directory);
+    for (const p of projects) remember(p.worktree || p.directory);
+    const latest = (dir) => chats.reduce((t, c) => c.directory === dir ? Math.max(t, c.time.updated) : t, 0);
+    dirs.sort((a, b) => (a === cur.dir ? -1 : b === cur.dir ? 1 : latest(b) - latest(a)));
+    const expanded = (dir) => Object.hasOwn(openFolders, dir) ? !!openFolders[dir] : dir === cur.dir || (!cur.dir && dir === dirs[0]);
+    const LIMIT = 8;
+    // čas chatu se při práci agenta mění pořád; překreslit jen když se změní složka, pořadí nebo popisek stáří
+    const key = JSON.stringify([cur, dirs, openFolders, moreIn, chats.map((c) => [c.id, c.directory, c.title, ago(c.time.updated)])]);
     if (root.czekKey === key) {
       for (const [id, entry] of root.czekBusyLinks) paintBusy(entry, id, cur.dir);
       return;
     }
     root.czekBusyLinks = new Map();
     root.czekKey = key;
-    root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
     const dir = cur.dir || (chats[0] && chats[0].directory) || '';
     const add = root.querySelector('[data-czek-new]');
     add.setAttribute('href', dir ? `/${b64(dir)}/session` : '/');
     add.title = dir;
-    add.querySelector('small').textContent = dir ? folder(dir) : '';
     const list = root.querySelector('[data-czek-list]');
     const scroll = list.scrollTop;
     const active = document.activeElement;
@@ -363,11 +380,10 @@ function page(T) {
     const focusOptions = focusId && focusOrigin.hasAttribute('data-czek-chat-options');
     if (menuInList) closeChatMenu();
     let nextFocus;
-    const nodes = [];
-    const hiddenOlder = [];
-    let group = '';
+    const nodes = [el('h3', {}, T.folders)];
     const makeRow = (c) => {
-      const a = el('a', { href: `/${b64(c.directory)}/session/${c.id}`, title: `${c.title}\n${c.directory}` }, el('span', {}, c.title));
+      const a = el('a', { href: `/${b64(c.directory)}/session/${c.id}`, title: `${c.title}\n${c.directory}` },
+        el('span', {}, c.title), el('small', {}, ago(c.time.updated)));
       if (c.id === cur.id) a.setAttribute('aria-current', 'page');
       const entry = { link: a, badge: null };
       root.czekBusyLinks.set(c.id, entry);
@@ -383,21 +399,34 @@ function page(T) {
       });
       return row;
     };
-    for (const c of chats) {
-      const t = c.time.updated;
-      const isOld = t < fiveDays;
-      if (isOld && !showOlder && c.id !== cur.id) { hiddenOlder.push(c); continue; }
-      const g = groupOf(t);
-      if (g !== group) { group = g; nodes.push(el('h3', {}, g)); }
-      nodes.push(makeRow(c));
+    for (const folderDir of dirs) {
+      const mine = chats.filter((c) => c.directory === folderDir);
+      const open = expanded(folderDir);
+      const group = el('div', { 'data-czek-folder-group': '', 'data-dir': folderDir });
+      const head = el('button', { type: 'button', 'data-czek-folder': '', 'aria-expanded': String(open), title: folderDir },
+        el('i', { 'aria-hidden': 'true' }), el('span', {}, folder(folderDir)));
+      head.addEventListener('click', () => {
+        openFolders[folderDir] = !open;
+        try { localStorage.setItem(OPEN, JSON.stringify(openFolders)); } catch {}
+        if (!open && folderDir !== cur.dir && !mine.length) location.assign(`/${b64(folderDir)}/session`);
+        root.czekKey = '';
+        fill(root);
+      });
+      group.append(head);
+      if (open) {
+        const shown = moreIn[folderDir] ? mine : mine.filter((c, i) => i < LIMIT || c.id === cur.id);
+        for (const c of shown) group.append(makeRow(c));
+        if (mine.length > LIMIT) {
+          const toggle = el('button', { type: 'button', 'data-czek-show-older': '', 'aria-expanded': String(!!moreIn[folderDir]) },
+            moreIn[folderDir] ? T.showLess : T.showMore);
+          toggle.addEventListener('click', () => { moreIn[folderDir] = !moreIn[folderDir]; root.czekKey = ''; fill(root); });
+          group.append(toggle);
+        }
+      }
+      nodes.push(group);
     }
-    if (hiddenOlder.length || (showOlder && chats.some((c) => c.time.updated < fiveDays))) {
-      const toggle = el('button', { type: 'button', 'data-czek-show-older': '', 'aria-expanded': String(showOlder) },
-        showOlder ? T.showLess : `${T.showMore} (${hiddenOlder.length})`);
-      toggle.addEventListener('click', () => { showOlder = !showOlder; root.czekKey = ''; fill(root); });
-      nodes.push(toggle);
-    }
-    list.replaceChildren(...(nodes.length ? nodes : [el('p', {}, known ? T.empty : T.loading)]));
+    if (!dirs.length) nodes.splice(1, 0, el('p', {}, known ? T.empty : T.loading));
+    list.replaceChildren(...nodes);
     list.scrollTop = scroll;
     if (focusId) (nextFocus || add).focus({ preventScroll: true });
   };
@@ -466,33 +495,91 @@ function page(T) {
     }
   }
 
+  const NAV_W = 260;
+  const sidebarClosed = (nav) => !!nav.querySelector('[data-component="sidebar-rail"]')?.nextElementSibling?.hasAttribute('inert');
+
   // šířka otevřeného panelu pro hlavičku: nad panelem má jeho tón (ocLook.js), takže panel sahá až nahoru
   function navWidth() {
-    const nav = document.querySelector('[data-component="sidebar-nav-desktop"][data-czek-open]');
+    const nav = document.querySelector('[data-component="sidebar-nav-desktop"]');
     const w = `${nav ? Math.round(nav.getBoundingClientRect().width) : 0}px`;
     const root = document.documentElement;
     if (root.style.getPropertyValue('--czek-nav-w') !== w) root.style.setProperty('--czek-nav-w', w);
+  }
+
+  function syncSidebar(nav) {
+    if (!nav.matches('[data-component="sidebar-nav-desktop"]')) {
+      const closed = sidebarClosed(nav);
+      if (!closed && nav.getBoundingClientRect().width > 150) {
+        if (nav.getAttribute('data-czek-open') !== 'chats') nav.setAttribute('data-czek-open', 'chats');
+      } else nav.removeAttribute('data-czek-open');
+      return;
+    }
+    const open = !sidebarClosed(nav);
+    const width = open ? `${NAV_W}px` : '0px';
+    if (nav.style.getPropertyValue('width') !== width || nav.style.getPropertyPriority('width') !== 'important') {
+      nav.style.setProperty('width', width, 'important');
+    }
+    if (open) {
+      if (nav.getAttribute('data-czek-open') !== 'chats') nav.setAttribute('data-czek-open', 'chats');
+    } else if (nav.getBoundingClientRect().width < 8) {
+      nav.removeAttribute('data-czek-open');
+    }
+    document.documentElement.toggleAttribute('data-czek-sidebar-open', open);
+    if (!nav.czekWidth) { nav.czekWidth = new ResizeObserver(navWidth); nav.czekWidth.observe(nav); }
+    if (!nav.czekWatch) {
+      nav.czekWatch = new MutationObserver(() => syncSidebar(nav));
+      nav.czekWatch.observe(nav, { attributes: true, subtree: true, attributeFilter: ['inert'] });
+    }
+    if (!nav.czekAnim) {
+      nav.czekAnim = true;
+      nav.addEventListener('transitionend', (e) => {
+        if (e.target !== nav || e.propertyName !== 'width') return;
+        if (sidebarClosed(nav)) nav.removeAttribute('data-czek-open');
+        navWidth();
+      });
+    }
+  }
+
+  function ensureBar() {
+    const header = document.querySelector('header');
+    if (!header) return;
+    if (!header.querySelector('[data-czek-history]')) {
+      const wrap = el('div', { 'data-czek-history': '' });
+      const back = el('button', { type: 'button', 'data-czek-back': '', 'aria-label': T.back, title: T.back });
+      const fwd = el('button', { type: 'button', 'data-czek-forward': '', 'aria-label': T.forward, title: T.forward });
+      back.addEventListener('click', () => history.back());
+      fwd.addEventListener('click', () => history.forward());
+      wrap.append(back, fwd);
+      const toggle = [...header.querySelectorAll('button')].find((b) => /postranní panel|sidebar/i.test(b.getAttribute('aria-label') || ''));
+      const anchor = toggle?.closest('[data-component="tooltip-trigger"]') || toggle;
+      if (anchor) anchor.after(wrap);
+      else header.querySelector('div.flex.items-center')?.append(wrap);
+    }
+    const center = header.querySelector('#opencode-titlebar-center') || header.querySelector(':scope > div.grid > div:nth-child(2)');
+    if (center && !center.querySelector('[data-czek-bar-title]')) center.append(el('div', { 'data-czek-bar-title': '' }));
+    const title = header.querySelector('[data-czek-bar-title]');
+    if (title) {
+      const next = folder(here().dir) || 'czek-ai';
+      if (title.textContent !== next) title.textContent = next;
+      if (here().dir) title.title = here().dir;
+    }
   }
 
   function tick() {
     slimContext();
     document.querySelectorAll('[data-component="sidebar-nav-desktop"], [data-component="sidebar-nav-mobile"]').forEach((nav) => {
       const root = nav.querySelector(':scope > [data-czek-chats]') || build(nav);
-      // zavřený panel = jen úzký pruh OpenCode, ten necháváme. Šířka <nav> se zavřením nemění (hlavní plocha ho
-      // překryje), OpenCode ale obsah vedle pruhu označí jako inert
-      const closed = nav.querySelector('[data-component="sidebar-rail"]')?.nextElementSibling?.hasAttribute('inert');
-      if (!closed && nav.getBoundingClientRect().width > 150) {
-        if (nav.getAttribute('data-czek-open') !== view) nav.setAttribute('data-czek-open', view);
-      } else nav.removeAttribute('data-czek-open');
-      if (!nav.czekWidth) { nav.czekWidth = new ResizeObserver(navWidth); nav.czekWidth.observe(nav); }
+      syncSidebar(nav);
       fill(root);
     });
     navWidth();
+    ensureBar();
     moveContext();
     const side = document.getElementById('review-panel');
     if (side && !side.querySelector(':scope > [data-czek-grip]')) grip(side);
   }
 
+  tick();
   setInterval(() => {
     tick();
     if (location.pathname !== loadedPath || (!document.hidden && Date.now() - loadedAt > 4000)) load();
@@ -509,57 +596,118 @@ const CHATS_CSS = `
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 10px 10px;
+  gap: 2px;
+  padding: 8px 8px 10px;
   background: var(--v2-background-bg-deep);
   color: var(--text-base);
   font-size: 13px;
+  overflow: hidden;
 }
-[data-czek-open="folders"] > [data-czek-chats] { bottom: auto; }
-[data-czek-open="folders"] [data-czek-only-chats] { display: none !important; }
-[data-czek-open="folders"] > :not([data-czek-chats]) { box-sizing: border-box; padding-top: 82px; }
+[data-component="sidebar-nav-desktop"][data-czek-open] > [data-czek-chats] {
+  inset: 0 auto 0 0;
+  width: 260px;
+  padding-top: 44px;
+}
+[data-czek-chats] span, [data-czek-chats] a, [data-czek-folder] { white-space: nowrap; }
 [data-czek-chats] button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
 [data-czek-chats] a { color: inherit; text-decoration: none; }
-[data-czek-chats] [data-czek-search] {
+[data-czek-new], [data-czek-search], [data-czek-nav-settings], [data-czek-folder] {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  justify-content: space-between;
-  height: 32px;
-  padding: 0 10px;
+  box-sizing: border-box;
+  gap: 10px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
   border-radius: 6px;
+  color: var(--text-strong);
+}
+[data-czek-new]:hover, [data-czek-search]:hover, [data-czek-nav-settings]:hover, [data-czek-folder]:hover {
+  background: var(--surface-base-hover);
+}
+[data-czek-search] { color: var(--text-base); }
+[data-czek-search] span, [data-czek-nav-settings] span, [data-czek-folder] span, [data-czek-new] span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+[data-czek-search] kbd { margin-left: auto; font: inherit; font-size: 11px; color: var(--text-weaker); }
+[data-czek-nav-settings] { margin-bottom: 8px; }
+/* plus kreslený z pruhů: znak „+“ z písma neseděl ve středu */
+[data-czek-new] i, [data-czek-search] i, [data-czek-nav-settings] i, [data-czek-folder] i {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
   color: var(--text-weak);
 }
-[data-czek-search]:hover { background: var(--surface-base-hover) !important; color: var(--text-strong) !important; }
-[data-czek-search] kbd { font: inherit; font-size: 12px; color: var(--text-weaker); }
-/* přepínač je nadpis seznamu, ne další krabice */
-[data-czek-tabs] { display: flex; flex-shrink: 0; gap: 16px; padding: 8px 10px 0; }
-[data-czek-chats] [data-czek-tabs] button { padding: 2px 0; font-size: 13px; color: var(--text-weak); }
-[data-czek-chats] [data-czek-tabs] button:hover { color: var(--text-strong); }
-[data-czek-chats] [data-czek-tabs] button[aria-pressed="true"] { color: var(--text-strong); font-weight: 600; }
-[data-czek-new] { display: flex; flex-shrink: 0; align-items: center; box-sizing: border-box; gap: 10px; height: 36px; padding: 0 9px; border: 1px solid var(--border-base); border-radius: 6px; color: var(--text-strong) !important; font-weight: 550; }
-[data-czek-new]:hover { background: var(--surface-base-hover); }
-/* plus kreslený z pruhů: znak „+“ z písma neseděl ve středu */
 [data-czek-new] i {
-  flex-shrink: 0;
+  background: linear-gradient(currentColor, currentColor) center / 12px 1.5px no-repeat, linear-gradient(currentColor, currentColor) center / 1.5px 12px no-repeat;
+}
+[data-czek-search] i {
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  margin: 0 1.5px;
+  position: relative;
+}
+[data-czek-search] i::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 5px;
+  height: 1.5px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+[data-czek-nav-settings] i {
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
   width: 12px;
   height: 12px;
-  background: linear-gradient(currentColor, currentColor) center / 12px 2px no-repeat, linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat;
+  margin: 0 1px;
+  background: radial-gradient(circle, currentColor 0 1.5px, transparent 1.6px);
 }
-[data-czek-new] small { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--text-weak); }
+[data-czek-folder] i {
+  position: relative;
+  width: 13px;
+  height: 10px;
+  margin-top: 2px;
+  border: 1.5px solid currentColor;
+  border-radius: 1.5px;
+  box-sizing: border-box;
+}
+[data-czek-folder] i::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: -1.5px;
+  width: 6px;
+  height: 3px;
+  border: 1.5px solid currentColor;
+  border-bottom: 0;
+  border-radius: 1.5px 1.5px 0 0;
+  box-sizing: border-box;
+}
+[data-czek-folder][aria-expanded="true"] { color: var(--text-strong); }
 [data-czek-list] { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; }
 [data-czek-list]::-webkit-scrollbar { display: none; }
-[data-czek-chats] [data-czek-show-older] { display: flex; align-items: center; justify-content: center; width: 100%; height: 30px; margin-top: 6px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--text-weak); }
+[data-czek-chats] [data-czek-show-older] { display: flex; align-items: center; width: 100%; height: 28px; padding: 0 8px 0 32px; border-radius: 6px; font-size: 12px; color: var(--text-weak); }
 [data-czek-chats] [data-czek-show-older]:hover { background: var(--surface-base-hover); color: var(--text-strong); }
-[data-czek-list] h3 { margin: 0; padding: 10px 10px 4px; font-size: 12px; font-weight: 400; color: var(--text-weak); }
+[data-czek-list] h3 { margin: 0; padding: 8px 8px 4px; font-size: 12px; font-weight: 400; color: var(--text-weak); }
 [data-czek-list] p { padding: 8px; color: var(--text-weak); }
-[data-czek-list] a { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 6px; }
+[data-czek-folder-group] { display: flex; flex-direction: column; }
+[data-czek-list] a { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px 0 32px; border-radius: 6px; }
 [data-czek-list] a:hover { background: var(--surface-base-hover); }
-[data-czek-list] a[aria-current="page"] { background: var(--surface-base-active); color: var(--text-strong); font-weight: 550; }
+[data-czek-list] a[aria-current="page"] { background: var(--surface-base-active); color: var(--text-strong); }
 [data-czek-list] a span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-czek-list] a small { flex-shrink: 0; font-size: 11px; color: var(--text-weaker); }
 [data-czek-chat-row] { display: flex; align-items: center; border-radius: 6px; }
 [data-czek-chat-row] a { flex: 1; min-width: 0; }
 [data-czek-chat-row]:has(a[aria-current="page"]) { background: var(--surface-base-active); }
+[data-czek-chat-row]:hover small, [data-czek-chat-row]:focus-within small { visibility: hidden; }
 [data-czek-chats] [data-czek-chat-options], [data-czek-chats] [data-czek-context] {
   flex: 0 0 28px; height: 28px; border-radius: 6px; font-size: 17px;
 }
@@ -587,7 +735,7 @@ const CHATS_CSS = `
 [data-czek-chat-dialog] button { padding: 6px 10px; background: var(--surface-base-hover); border-radius: 6px; }
 [data-czek-chat-status] { position: fixed; bottom: 20px; right: 20px; padding: 10px; }
 [data-czek-busy] { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--czek-accent); }
-[data-czek-foot] { position: relative; flex-shrink: 0; padding-top: 6px; border-top: 1px solid var(--v2-border-border-muted); }
+[data-czek-foot] { position: relative; flex-shrink: 0; padding-top: 6px; }
 [data-czek-chats] [data-czek-profile] { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 6px; border-radius: 6px; color: var(--text-strong); }
 [data-czek-chats] [data-czek-profile]:hover, [data-czek-chats] [data-czek-profile][aria-expanded="true"] { background: var(--surface-base-hover); }
 [data-czek-profile] i { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-raised-strong); font-style: normal; font-size: 12px; overflow: hidden; flex-shrink: 0; }
@@ -618,10 +766,43 @@ form[data-dock-surface="shell"] + [data-dock-surface="tray"][data-dock-attach="t
 form[data-dock-surface="shell"] + [data-dock-surface="tray"][data-dock-attach="top"] > div { padding: 2px 0 !important; align-items: center; }
 form[data-dock-surface="shell"] + [data-dock-surface="tray"][data-dock-attach="top"] button, form[data-dock-surface="shell"] + [data-dock-surface="tray"][data-dock-attach="top"] [data-component="select"] { pointer-events: auto; }
 
-/* zavřený panel zmizí celý, bez pruhu se složkami projektů; ikony v horní liště sedí u levého okraje */
-[data-component="sidebar-nav-desktop"]:not([data-czek-open]) { visibility: hidden; }
-div[style*="--main-left: 4rem"] { --main-left: 0px !important; }
+/* panel sahá nahoru pod lištu; šířka 260 px, zavření stáhne šířku, text se neořezává po znacích */
+nav[data-component="sidebar-nav-desktop"] {
+  top: -40px !important;
+  height: calc(100% + 40px) !important;
+  overflow: hidden !important;
+  transition: width 180ms ease;
+}
+header { z-index: 40 !important; }
+div[style*="--main-left"] { --main-left: var(--czek-nav-w, 0px) !important; }
 header .ml-14 { margin-left: 0 !important; }
+header button[aria-label="Hledat soubory"],
+header button[aria-label="Search files"],
+header #opencode-titlebar-center button:has([data-component="keybind"]) { display: none !important; }
+header button[aria-label="Nová relace"],
+header button[aria-label="New session"] { display: none !important; }
+[data-czek-history] { display: flex; align-items: center; gap: 0; margin-left: 2px; }
+[data-czek-history] button {
+  width: 28px; height: 24px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-weak); cursor: pointer;
+  display: grid; place-items: center;
+}
+[data-czek-history] button:hover { background: var(--surface-base-hover); color: var(--text-strong); }
+[data-czek-back]::before, [data-czek-forward]::before {
+  content: '';
+  width: 7px; height: 7px;
+  border-left: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+}
+[data-czek-back]::before { transform: rotate(45deg); margin-left: 2px; }
+[data-czek-forward]::before { transform: rotate(-135deg); margin-right: 2px; }
+[data-czek-bar-title] {
+  max-width: min(420px, 46vw);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13px; font-weight: 500; color: var(--text-weak);
+  pointer-events: none;
+}
+#opencode-titlebar-center { display: flex; justify-content: center; align-items: center; }
 
 /* Kontext zkráceně: z mřížky jen model, limit, tokeny a využití (4.–7. položka) */
 [data-czek-ctx="slim"] { gap: 16px !important; }
@@ -631,8 +812,6 @@ header .ml-14 { margin-left: 0 !important; }
 [data-czek-ctx="slim"] > .grid > :nth-child(4) { grid-column: 1 / -1; }
 [data-czek-more] { align-self: flex-start; padding: 6px 12px; border: 1px solid var(--v2-border-border-base); border-radius: 6px; background: transparent; color: var(--text-base); font-size: 12px; cursor: pointer; }
 [data-czek-more]:hover { background: var(--surface-base-hover); color: var(--text-strong); }
-/* hledání je v levém panelu; v horní liště zůstává jen se zavřeným panelem */
-body:has([data-component="sidebar-nav-desktop"][data-czek-open]) header button:has([data-component="keybind"]) { visibility: hidden; }
 
 /* pravý panel (Recenze, Kontext): poloviční šířka. „width: auto“ má OpenCode jen u otevřeného panelu s recenzí */
 @media (min-width: 768px) {

@@ -1767,10 +1767,12 @@ function syncTitleLane() {
   const find = header?.querySelector('button:has([data-component="keybind"])')?.getBoundingClientRect(), tools = header?.querySelector('[data-czek-hdr]')?.getBoundingClientRect();
   root.toggleAttribute('data-czek-tight', !!(find?.width && tools?.width && find.right > tools.left - 8));
   if (!title) return;
+  // Název projektu je v liště (`data-czek-bar-title`); název chatu zůstává v konverzaci.
+  if (document.querySelector('[data-czek-bar-title]')) { title.removeAttribute('data-czek-title-lift'); return; }
   // The classic grid is 1fr / auto / 1fr: the empty center track can be
   // zero pixels wide. Bound the free space by the *controls*, not that track.
-  // zavřený panel relací a hledání při otevřeném panelu jsou jen visibility:hidden → místo v liště nezabírají
-  const seen = e => getComputedStyle(e).visibility !== 'hidden';
+  // zavřený panel má šířku 0; skryté hledání v úzké liště místo taky nezabírá
+  const seen = e => getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none';
   const rects = n => n ? [...n.querySelectorAll('button,a,input,[role="tab"],[data-czek-hdr]')].filter(seen).map(e=>e.getBoundingClientRect()).filter(r=>r.width && r.height) : [];
   const navEl = document.querySelector('[data-component="sidebar-nav-desktop"]');
   const nav = navEl && seen(navEl) ? navEl.getBoundingClientRect() : null;

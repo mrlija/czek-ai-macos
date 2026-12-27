@@ -338,7 +338,7 @@ body, body > div.bg-v2-background-bg-deep { background: var(--v2-background-bg-d
 body > div > div.bg-background-base { background: var(--background-base) !important; }
 /* úzké okno (nebo zvětšení Windows 150 %): hledání se jinak dotýká tlačítka Prohlížeč */
 body > div > div.bg-background-base > header > div.grid { column-gap: 12px; }
-body > div > div.bg-background-base > header > div.grid button:has([data-component="keybind"]) { width: min(240px, 22vw); }
+body > div > div.bg-background-base > header > div.grid button:has([data-component="keybind"]) { display: none !important; }
 body > div > div.bg-background-base > header { background: linear-gradient(90deg, var(--v2-background-bg-deep) var(--czek-nav-w, 0px), var(--background-base) var(--czek-nav-w, 0px)) !important; }
 nav[data-component="sidebar-nav-desktop"], nav[data-component="sidebar-nav-desktop"] .bg-background-base,
 [data-component="sidebar-rail"] { background: var(--v2-background-bg-deep) !important; }

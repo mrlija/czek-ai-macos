@@ -106,7 +106,7 @@ Vstup: načtení stránky. Výstup: stav stránky, na který navazuje odeslání
 2. `localStorage['settings.v3']`: `general.newLayoutDesigns = false`, `general.shouldDisplayTabsToast = false` `src/ocPreload.js:21` «s.general = { ...(s.general || {}), newLayoutDesigns: false».
 3. Jazyk `cs` nebo `en`: když se uložený `locale` v `opencode.global.dat:language` nebo značka `zdarma.ocLanguage` liší od jazyka appky, obě se přepíšou `src/ocPreload.js:68` «if (cur !== prefs.lang || ours !== prefs.lang) {». Chyba kteréhokoli z kroků 1–3 se tiše spolkne.
 4. Posluchač `oc:bypass-permission-notices` a `contextBridge` objekt `__ZDARMA__`: `bypassPermissionNotices()`, `pickFolder(opts)`, `openSettings(page)` (výchozí `providers`), `openMonitor()` `src/ocPreload.js:77` «contextBridge.exposeInMainWorld('__ZDARMA__'».
-5. Po `DOMContentLoaded` se v tomto pořadí spustí `initTrustCard`, `initAutoMessages`, `initActive`, `initSendWhenReady`, `initNoModelsWatch`, `initContextUsage`, `initVideoDock`, `initUpgradeBar`, `initBrainstormCard`, `initResultBar`, `initPresetPicker`, `initTeacherSwitch`, `initVscodeInsert`, `initActivities`, `initBlankWatch`, `initFigcraftDock`, `initBrowserDock` `src/ocPreload.js:2558` «for (const f of [initTrustCard, initAutoMessages». Chyba jedné se zapíše do konzole a `window.__czekErr`, ostatní běží.
+5. Po `DOMContentLoaded` se v tomto pořadí spustí `initTrustCard`, `initAutoMessages`, `initActive`, `initSendWhenReady`, `initNoModelsWatch`, `initContextUsage`, `initVideoDock`, `initUpgradeBar`, `initBrainstormCard`, `initResultBar`, `initPresetPicker`, `initTeacherSwitch`, `initVscodeInsert`, `initActivities`, `initBlankWatch`, `initFigcraftDock`, `initBrowserDock` `src/ocPreload.js:2560` «for (const f of [initTrustCard, initAutoMessages». Chyba jedné se zapíše do konzole a `window.__czekErr`, ostatní běží.
 
 V otevřeném Kontextu přidá `initContextUsage` nad údaje relace kartu Využití. Ukazuje aktivní nebo naposledy použitý tier napříč aplikací, další kandidáty, dnešní spotřebu a dostupné údaje o kvótách. Údaje z `tiers`, `usage` a `agents` se načítají nezávisle. Zavřený panel ani skryté okno nové dotazy neposílají. Tlačítko Podrobnosti přes `oc:openSettings` otevře `usage`. Test `test/app-tiers-view.js` kontroluje viditelnost i dostupnost tlačítka myší ve zkráceném panelu.
 
@@ -114,7 +114,7 @@ Nabídka modelů používá pořadí sjednocených modelů a modelů OpenCode z 
 
 Okno nemění `fetch` ani `XMLHttpRequest`. Skripty stránky (`settingsScript`, `chatsScript`) nemají `ipcRenderer`; posílají `window.postMessage({czekReq:{n,op,arg}})`, preload to přenese kanálem `oc:panel` a vrátí `{czekRes:{n,res}}` `src/ocPreload.js:116` «res = await ipcRenderer.invoke('oc:panel', String(q.op), q.a». `oc:panel` obslouží jen okno OpenCode `src/main.js:3435` «ipcMain.handle('oc:panel'».
 
-**Panel chatů** (`ocChats.js`): tik každých 500 ms; nové načtení při změně cesty, nebo u viditelné stránky po 4000 ms od posledního `src/ocChats.js:498` «if (location.pathname !== loadedPath ||». Načtení: `GET /experimental/session?roots=true&limit=200` `src/ocChats.js:68` «fetch('/experimental/session?roots=true&limit=200'», odfiltrují se relace s rodičem a archivované, řadí se podle `time.updated`, prvních 80 (`id`, `title`, `directory`, `time`) se uloží do `localStorage['czek-chats-cache']` `src/ocChats.js:76` «chats.slice(0, 80)». Pro otevřenou složku ještě `GET /session/status`; potvrzený stav „pracuje“ se drží 15000 ms `src/ocChats.js:85` «busyUntil = performance.now() + 15_000;». Celé načtení se ruší po 10000 ms `src/ocChats.js:62` «}, 10_000);» a při změně složky.
+**Panel chatů** (`ocChats.js`): první tik hned, další každých 500 ms; nové načtení při změně cesty, nebo u viditelné stránky po 4000 ms od posledního `src/ocChats.js:585` «if (location.pathname !== loadedPath ||». Levý panel má 260 px, sahá pod horní lištu a šířka se při otevření i zavření mění 180 ms. V liště je přepínač panelu, Zpět/Vpřed a uprostřed název složky projektu; bublina hledání v liště není (hledání zůstává v panelu a přes Ctrl+P). Tlačítko Nová relace v liště je skryté. Načtení: `GET /experimental/session?roots=true&limit=200` `src/ocChats.js:84` «fetch('/experimental/session?roots=true&limit=200'», odfiltrují se relace s rodičem a archivované, řadí se podle `time.updated`, prvních 80 (`id`, `title`, `directory`, `time`) se uloží do `localStorage['czek-chats-cache']` `src/ocChats.js:92` «chats.slice(0, 80)». Pak `GET /project` doplní složky bez chatů. Seznam kreslí složku a pod ní její chaty; otevřená složka je výchozí, stav rozbalení je v `localStorage['czek.sidebarFolders']`. Pro otevřenou složku ještě `GET /session/status`; potvrzený stav „pracuje“ se drží 15000 ms `src/ocChats.js:105` «busyUntil = performance.now() + 15_000;». Celé načtení se ruší po 10000 ms `src/ocChats.js:78` «}, 10_000);» a při změně složky.
 
 ### Co se ve stránce děje při odeslání z nové relace
 
@@ -135,8 +135,8 @@ Tyto posluchače odeslání neupravují, jen si ho poznamenají:
   - `framer`: „Use the Framer workflow for this template. Check access before editing.“ / „Použij postup pro Framer. Před úpravou šablony ověř přístup.“ `src/ocPreload.js:1249` «framer:tx('Use the Framer workflow»
   - `reference`: „Design a website inspired by my reference.“ / „Navrhni web podle mé předlohy.“ `src/ocPreload.js:1250` «reference:tx('Design a website inspired»
 - Vložení: kurzor na konec, před neprázdný obsah `' · '`, `document.execCommand('insertText')`; při neúspěchu přímé připojení a událost `input` `src/ocPreload.js:1259` «if(!document.execCommand('insertText',false,prefix+text)){». Zprávu neodesílá.
-- Tlačítka Framer v panelu prohlížeče: `toAgent` vyvolá `czek:preset web-design` a po 400 ms vloží text `src/ocPreload.js:2070` «const toAgent = (text, isCurrent».
-- Vložení z VS Code (`vscode:insert {text, dir}`): jen do stránky se stejnou složkou; před neprázdný obsah `\n\n`; bez pole se zkouší každých 300 ms nejvýš 60000 ms `src/ocPreload.js:2277` «waiting = { put, timer: setInterval(».
+- Tlačítka Framer v panelu prohlížeče: `toAgent` vyvolá `czek:preset web-design` a po 400 ms vloží text `src/ocPreload.js:2072` «const toAgent = (text, isCurrent».
+- Vložení z VS Code (`vscode:insert {text, dir}`): jen do stránky se stejnou složkou; před neprázdný obsah `\n\n`; bez pole se zkouší každých 300 ms nejvýš 60000 ms `src/ocPreload.js:2279` «waiting = { put, timer: setInterval(».
 
 ## 4. Od Enteru k HTTP požadavku (kód OpenCode)
 
@@ -358,7 +358,7 @@ Vstup: hlášky konzole, pád nebo zamrznutí rendereru, prázdná stránka, pro
 3. **`Failed to finish bootstrap instance`** v konzoli: po 6000 ms, je-li sonda textu 0 a stránka se nezměnila, `recoverBlank('bootstrap selhal')` `src/main.js:191` «await recoverBlank('bootstrap selhal', {». Nová navigace hlavního rámce kontrolu ruší.
 4. **`unresponsive`** nastaví `ocHangSince` (`responsive` ho nuluje). Kontrola každých 5000 ms: po více než 45000 ms se sonduje; delší text než 0 znamená konec, jinak `recoverBlank('renderer unresponsive for 45 s', {frozen: sonda === -2})` `src/main.js:1339` «recoverBlank('renderer unresponsive for 45 s'».
 5. **Probuzení PC:** 15000 ms po `resume`, je-li sonda 0 → `recoverBlank('resume: blank page')` `src/main.js:1541` «return recoverBlank('resume: blank page', {».
-6. **Prázdná stránka z preloadu** `initBlankWatch` `src/ocPreload.js:2293` «function initBlankWatch() {»: tik 1000 ms. Prázdná = není viditelné pole promptu a viditelného textu mimo vlastní prvky czek-ai je méně než 5 nebílých znaků. Po 12 s karta (`oc.blankTitle`, `oc.blankHint`, `oc.blankReload`, `oc.blankRestart`), po 45 s jednou `auto` `src/ocPreload.js:2338` «if (secs >= 45 && !auto)». Po akci jsou tlačítka 4000 ms blokovaná.
+6. **Prázdná stránka z preloadu** `initBlankWatch` `src/ocPreload.js:2295` «function initBlankWatch() {»: tik 1000 ms. Prázdná = není viditelné pole promptu a viditelného textu mimo vlastní prvky czek-ai je méně než 5 nebílých znaků. Po 12 s karta (`oc.blankTitle`, `oc.blankHint`, `oc.blankReload`, `oc.blankRestart`), po 45 s jednou `auto` `src/ocPreload.js:2340` «if (secs >= 45 && !auto)». Po akci jsou tlačítka 4000 ms blokovaná.
 7. **Hlídač stavu okna** v hlavním procesu (11.2).
 
 `oc:blank` `src/main.js:1318` «ipcMain.handle('oc:blank'»: `restart` restartuje server a načte kořen bez kontroly běžící práce (počítá se do limitu 3×); `reload` jen načte znovu; `auto` jde do `recoverBlank`.
@@ -409,12 +409,12 @@ Stavový řádek (`busy`, `guard`, `nabíhá`, `neodezva`, `zdravá`, `prázdná
 | Štítek modelu `oc:active` | 1000 ms při běžícím volání, jinak 2500 ms; skryté okno 5000 ms bez dotazu; po zviditelnění hned | stále | `src/ocPreload.js:337` «const loop = async () => {» |
 | Mini přehrávač, umístění | 400 ms | `videoDock` | `src/ocPreload.js:476` «setInterval(place, 400);» |
 | Přepínač učitele, umístění a stav | 400 ms | `teacher` | `src/ocPreload.js:1701` «setInterval(place, 400);» |
-| Barva rámu okna `oc:frame-color` | 1500 ms + změny DOM | vlastní rám | `src/ocPreload.js:1859` «setInterval(soon, 1500); soon();» |
+| Barva rámu okna `oc:frame-color` | 1500 ms + změny DOM | vlastní rám | `src/ocPreload.js:1861` «setInterval(soon, 1500); soon();» |
 | Nová verze `app:update` | 60000 ms | — | `src/ocPreload.js:766` «setInterval(check, 60000);» |
 | Karta brainstormu | 1500 ms | — | `src/ocPreload.js:812` «setInterval(tick, 1500);» |
 | Řádek výsledku | 700 ms | viditelná stránka | `src/ocPreload.js:953` «setInterval(tick, 700);» |
-| Prázdná stránka (preload) | 1000 ms | — | `src/ocPreload.js:2340` «setInterval(tick, 1000);» |
-| Panel chatů | tik 500 ms, načtení po 4000 ms | `ocLook !== 'opencode'` | `src/ocChats.js:499` «}, 500);» |
+| Prázdná stránka (preload) | 1000 ms | — | `src/ocPreload.js:2342` «setInterval(tick, 1000);» |
+| Panel chatů | tik 500 ms, načtení po 4000 ms | `ocLook !== 'opencode'` | `src/ocChats.js:586` «}, 500);» |
 | Nastavení: čekání na přihlášení účtu | 2500 ms | otevřený oddíl Klíče | `src/ocSettings.js:199` «}, 2500);» |
 | Nastavení: využití | 15000 ms | otevřený oddíl Využití | `src/ocSettings.js:334` «}, 15000);» |
 | Nastavení: stav synchronizace | 1500 ms | `partial` nebo běžící sync | `src/ocSettings.js:645` «}, 1500);» |
@@ -478,4 +478,4 @@ Stavový řádek (`busy`, `guard`, `nabíhá`, `neodezva`, `zdravá`, `prázdná
 | `ZDARMA_DEBUG` | nenastaveno | konzole a fáze načítání do logu | `src/main.js:217` «if (process.env.ZDARMA_DEBUG) {» |
 | `CZEK_TEST_DROP_SSE` | nenastaveno | jednorázové přerušení proudu | `src/main.js:3904` «const dropFile = process.env.CZEK_TEST_DROP_SSE» |
 | `CZEK_BRAINSTORM_FAKE_CLIP` | nenastaveno | schránka ze souboru, bez prohlížeče | `src/main.js:493` «const fakeClip = process.env.CZEK_BRAINSTORM_FAKE_CLIP;» |
-| `window.__CZEK_WEB__` | nenastaveno | webový most: bez panelu plátna | `src/ocPreload.js:1881` «if (window.__CZEK_WEB__) return;» |
+| `window.__CZEK_WEB__` | nenastaveno | webový most: bez panelu plátna | `src/ocPreload.js:1883` «if (window.__CZEK_WEB__) return;» |

@@ -29,8 +29,11 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
   const child = spawn(require('electron'), require('./electron-args').srcArgs(['.', '--password-store=basic', `--remote-debugging-port=${CDP}`]), { cwd: root, env, stdio: 'ignore' });
   try {
     await until('!!window.__czekOpenSettings && !!document.querySelector("[data-czek-profile]")', 'okno OpenCode', 360);
-    const tabs = await ev('[...document.querySelectorAll("[data-czek-tabs] button")].slice(0, 2).map((b) => b.textContent)');
-    assert.deepStrictEqual(tabs, ['Složky', 'Chaty'], 'pořadí záložek');
+    const heading = await ev('document.querySelector("[data-czek-list] h3")?.textContent');
+    assert.strictEqual(heading, 'Složky', 'složky a chaty v jednom seznamu');
+    assert.strictEqual(await ev('!!document.querySelector("[data-czek-tabs]")'), false, 'bez přepínače Složky | Chaty');
+    assert.strictEqual(await ev('!!document.querySelector("[data-czek-open-folder]")'), false, 'bez tlačítka Otevřít složku');
+    assert.strictEqual(await ev('getComputedStyle(document.querySelector("[data-czek-foot]")).borderTopWidth'), '0px', 'bez čáry nad profilem');
     const user = os.userInfo().username;
     await until(`document.querySelector("[data-czek-profile] span").textContent === ${JSON.stringify(user)}`, 'jméno účtu počítače');
     // fotku má jen účet, který si ji nastavil
@@ -63,9 +66,36 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
     // otevřít levý panel a vyfotit
     // v okně užším než 1024 px (i zvětšení Windows 150 %) otevírá totéž tlačítko mobilní podobu panelu
     const OPEN = `[...document.querySelectorAll('[data-component="sidebar-nav-desktop"][data-czek-open], [data-component="sidebar-nav-mobile"][data-czek-open]')].some((n) => { const r = n.getBoundingClientRect(); return r.width > 150 && r.left >= 0 && getComputedStyle(n).visibility !== 'hidden'; })`;
-    if (!(await ev(OPEN))) await ev('document.elementFromPoint(31, 26).closest("button").click()');
+    // macOS má semafor vlevo, tlačítko panelu není na 31,26
+    const TOGGLE = `(() => { const b = [...document.querySelectorAll('header button')].find((n) => /sidebar|panel|postrann/i.test(n.getAttribute('aria-label') || n.title || '')); if (b) { b.click(); return true; } const hit = document.elementFromPoint(110, 26); hit?.closest('button')?.click(); return !!hit; })()`;
+    if (!(await ev(OPEN))) await ev(TOGGLE);
     await until(OPEN, 'levý panel', 20);
     await wait(1500);
+    const BAR = `(() => {
+      const title = document.querySelector('[data-czek-bar-title]');
+      const search = document.querySelector('header button:has([data-component="keybind"])');
+      const neu = [...document.querySelectorAll('header button')].find((b) => /nová relace|new session/i.test(b.getAttribute('aria-label') || ''));
+      const back = document.querySelector('[data-czek-back]');
+      const nav = document.querySelector('[data-component="sidebar-nav-desktop"]');
+      return {
+        title: title?.textContent || '',
+        searchHidden: !search || getComputedStyle(search).display === 'none',
+        newHidden: !neu || getComputedStyle(neu).display === 'none',
+        back: !!back,
+        navW: nav ? Math.round(nav.getBoundingClientRect().width) : 0,
+        navTop: nav ? Math.round(nav.getBoundingClientRect().top) : null,
+      };
+    })()`;
+    const openBar = await ev(BAR);
+    assert.strictEqual(openBar.title, 'projekt', 'v liště je složka projektu: ' + JSON.stringify(openBar));
+    assert.ok(openBar.searchHidden && openBar.back && openBar.navW > 200 && openBar.navW < 300 && openBar.navTop <= 1, 'lišta a užší panel: ' + JSON.stringify(openBar));
+    await ev(TOGGLE);
+    await until('!(' + OPEN + ')', 'zavřený levý panel', 20);
+    await wait(250);
+    const closedBar = await ev(BAR);
+    assert.ok(closedBar.title && closedBar.searchHidden && closedBar.newHidden && closedBar.back && closedBar.navW < 8, 'lišta se zavřeným panelem: ' + JSON.stringify(closedBar));
+    await ev(TOGGLE);
+    await until(OPEN, 'levý panel znovu', 20);
     await cdp.shot(CDP, OC, path.join(shots, 'sidebar-left.png')).catch(() => {});
     console.log('app-sidebar OK, snímek', path.join(shots, 'sidebar.png'));
   } finally {

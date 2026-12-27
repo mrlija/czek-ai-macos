@@ -22,10 +22,15 @@ const root = {
   querySelector: s => s === '[data-czek-new]' ? add : list,
 };
 const busy = { abc: { type: 'idle' } };
+const sidebarBits = {
+  projects: [], openFolders: {}, moreIn: {}, isRootDir: () => false, ago: () => '1m', known: true,
+  localStorage: { setItem() {} }, location: { assign() {} }, window: {},
+};
 const fill = vm.runInNewContext(source.slice(start, end) + '\nfill;', {
   here: () => ({ dir: '/project', id: 'abc' }),
-  document: { activeElement: null }, menuButton: null, tx: s => s, view: 'chats', chats: [{ id: 'abc', directory: '/project', title: 'Chat', time: { updated: Date.now() } }],
-  busy, busyDir: '/project', busyUntil: 15_000, performance: { now: () => 0 }, T: {}, el, folder: s => s, b64: s => Buffer.from(s).toString('base64url'),
+  document: { activeElement: null }, menuButton: null, tx: s => s, chats: [{ id: 'abc', directory: '/project', title: 'Chat', time: { updated: Date.now() } }],
+  busy, busyDir: '/project', busyUntil: 15_000, performance: { now: () => 0 }, T: { folders: 'Folders', openFolder: 'Open folder', showMore: 'More', showLess: 'Less' }, el, folder: s => s, b64: s => Buffer.from(s).toString('base64url'),
+  ...sidebarBits,
 });
 const hasBadge = node => Boolean(node?.attrs && Object.hasOwn(node.attrs, 'data-czek-busy')) || Boolean(node?.children?.some(hasBadge));
 const hasIndicator = () => list.nodes.some(hasBadge);
@@ -53,14 +58,29 @@ function calendarGroups(now, datedChats) {
   };
   const paint = vm.runInNewContext(source.slice(start, end) + '\nfill;', {
     Date: FixedDate, here: () => ({ dir: '/project', id: '' }),
-    document: { activeElement: null }, menuButton: null, tx: s => s, view: 'chats', chats: datedChats.map(([id, instant]) => ({
+    document: { activeElement: null }, menuButton: null, tx: s => s, chats: datedChats.map(([id, instant]) => ({
       id, title: id, directory: '/project', time: { updated: Date.parse(instant) },
     })),
-    busy: {}, busyDir: '/project', busyUntil: 15_000, performance: { now: () => 0 }, T: { today: 'Today', yesterday: 'Yesterday', week: 'Last 5 days', older: 'Older', showMore: 'Show older', showLess: 'Show less' },
+    busy: {}, busyDir: '/project', busyUntil: 15_000, performance: { now: () => 0 },
+    T: { folders: 'Folders', openFolder: 'Open folder', showMore: 'More', showLess: 'Less', now: 'now', month: 'mo' },
     el, folder: s => s, b64: s => Buffer.from(s).toString('base64url'),
+    projects: [], openFolders: { '/project': true }, moreIn: {}, isRootDir: () => false, known: true,
+    ago: (t) => {
+      const days = Math.round((Date.parse(now) - t) / 86400000);
+      return days <= 0 ? 'now' : days + 'd';
+    },
+    localStorage: { setItem() {} }, location: { assign() {} }, window: {},
   });
   paint(container);
-  return sidebar.nodes.map(node => node.children[0]?.children?.[0]?.children?.[0] ?? node.children[0]);
+  const titles = [];
+  const walk = (nodes) => {
+    for (const node of nodes || []) {
+      if (node?.attrs?.['data-czek-chat-id']) titles.push(node.children[0].children[0].children[0]);
+      else if (node?.children) walk(node.children);
+    }
+  };
+  walk(sidebar.nodes);
+  return titles;
 }
 
 const prevTz = process.env.TZ;
@@ -74,14 +94,14 @@ try {
     ['saturday 23:30', '2026-03-28T22:30:00Z'],
     ['tuesday midnight', '2026-03-23T23:00:00Z'],
     ['monday 23:59', '2026-03-23T22:59:00Z'],
-  ]), ['Today', 'monday midnight', 'Yesterday', 'sunday midnight', 'Last 5 days', 'saturday 23:30', 'Show older (2)']);
+  ]), ['monday midnight', 'sunday midnight', 'saturday 23:30', 'tuesday midnight', 'monday 23:59']);
   assert.deepEqual(calendarGroups('2026-10-26T12:00:00Z', [
     ['sunday 00:30', '2026-10-24T22:30:00Z'],
     ['sunday midnight', '2026-10-24T22:00:00Z'],
     ['saturday 23:59', '2026-10-24T21:59:00Z'],
     ['tuesday midnight', '2026-10-19T22:00:00Z'],
     ['monday 23:59', '2026-10-19T21:59:00Z'],
-  ]), ['Yesterday', 'sunday 00:30', 'sunday midnight', 'Last 5 days', 'saturday 23:59', 'Show older (2)']);
+  ]), ['sunday 00:30', 'sunday midnight', 'saturday 23:59', 'tuesday midnight', 'monday 23:59']);
 } finally {
   if (prevTz === undefined) delete process.env.TZ;
   else process.env.TZ = prevTz;
