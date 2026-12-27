@@ -181,6 +181,46 @@ node docs/research/2026-11-22-claude-e2e/bench-czek.js "$OUT/bugfix" zdarma-max 
 
 ## Deferred work
 
+## Session checkpoint — 26 December 2026
+
+Current revision: `81c607d9adc1d6baa6e1efaa427d0da6e452f859` (`main`, clean worktree at session start). The local
+arm64 ZIP and DMG were already built at this revision. Keep the existing implementation; do not reset or regenerate
+from a different revision before comparing results.
+
+Checks completed in this session:
+
+- `npm run test:mac` passed: `macos-platform`, `guard-launch-posix` and `release-update` (12.2 s total).
+- OSMates clean Apple Silicon VM: macOS 27.3.1, arm64, no Node. The built ZIP copied with SHA-256
+  `41eecd37e4e96057e26cfaf00710247111fdd218adeaa05b7ef143d7c80ba729`; it contains one `czek-ai.app`, and
+  `codesign --verify --deep --strict` passed. This establishes signature integrity only; Gatekeeper rejected ad-hoc
+  builds in earlier checks and notarization/Finder acceptance are still unverified.
+- Hidden packaged-app launch with isolated `ZDARMA_USER_DATA`, XDG paths and ports ran from the ZIP. With no real
+  system Git it logged `Git na macOS nenalezen` and did not launch OpenCode. With a temporary fake Git executable it
+  proceeded to the missing Node/OmniRoute installers; those failed because this VM's egress rules blocked the
+  package-host requests. No provider credentials or personal data were used. Both app processes were stopped.
+- Pinned OpenCode 1.19.5 ran with a temporary profile in the VM. GET `/global/config`, `/project`,
+  `/session/status` and `/session` each returned 200. The VM then refused `models.opencode.ai` for model metadata.
+  This verifies the pinned server's read endpoints, not the reported browser route failure.
+
+The requested OSMates VM snapshot did not complete: while taking it, OSMates reported that the person had taken
+control of the VM and paused this session. Leave that machine alone until control is returned; its clone is ephemeral
+and may not survive the session ending. The source checkpoint in this file is durable in the repository.
+
+The reported “Unrecognised route!” is still not reproduced. `src/ocPreload.js` currently has a root-page recovery
+that may conceal an incompatible server route, while `src/opencodeServer.js` adopts a running service based on its
+page title and `/global/config` status. The prior checkpoint documents OpenCode 2.x failing this app's `POST /session`
+call with 405. Before changing either behavior, compare the installed OpenCode 2.x binary against 1.19.5
+using isolated profiles, capture the route/API responses, then add a focused regression. OSMates required a separate
+confirmation to copy the local Homebrew OpenCode 2.5.1 binary; the copy did not complete before that request expired.
+
+Remaining work for the next session: if OSMates makes the VM available after control is returned, snapshot it before
+the current session ends; otherwise create a fresh isolated clone and reuse this checkpoint. Investigate the API/version
+mismatch without weakening server ownership; run the relevant app startup, update and macOS tests with available
+local fixtures; run `node tools/agent-doc.mjs --oprav`, `node tools/funkce.mjs`, `git diff --check` and the required
+secret scan after code changes. Keep live-provider, Finder/Gatekeeper, Keychain/Screen Recording, Intel and
+notarization checks blocked until their prerequisites and human checks are available. Do not claim parity from
+component-only or ad-hoc-signature evidence.
+
 ## Implementation record
 
 Implemented and verified on Apple Silicon source runs. Platform helpers, Git gating, pinned OpenCode discovery,
