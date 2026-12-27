@@ -32,7 +32,7 @@ function page(en) {
       lead: L('You can change everything here later in Settings.', 'Všechno jde kdykoli změnit v Nastavení.'),
       body: [
         el('h2', {}, L('Language', 'Jazyk')), choice(L('Language', 'Jazyk'), [['cs', 'Čeština'], ['en', 'English']], info.lang, (v) => { if (v !== info.lang) ask('lang', v); }),
-        el('h2', {}, L('Look', 'Vzhled')), choice(L('Look', 'Vzhled'), [['dark', L('Dark', 'Tmavý')], ['light', L('Light', 'Světlý')], ['system', L('Same as Windows', 'Podle Windows')]], localStorage.getItem('opencode-color-scheme') || 'system', (v) => {
+        el('h2', {}, L('Look', 'Vzhled')), choice(L('Look', 'Vzhled'), [['dark', L('Dark', 'Tmavý')], ['light', L('Light', 'Světlý')], ['system', L('Same as system', 'Podle systému')]], localStorage.getItem('opencode-color-scheme') || 'system', (v) => {
           // OpenCode drží motiv v úložišti stránky a změní ho hned po události storage; hlavní proces přebarví ostatní okna
           localStorage.setItem('opencode-color-scheme', v); window.dispatchEvent(new StorageEvent('storage', { key: 'opencode-color-scheme', newValue: v })); act('colorScheme', v);
         }),
