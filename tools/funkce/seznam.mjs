@@ -28,7 +28,7 @@ export const OBLASTI = [
   ['B', 'Okno a chat', [
     ['Okno bez horní lišty Windows, tlačítka okna', 'winFrame.js', 'app-frame oc-header-chromium dot-header-controls.test', 'oc:frame-color'],
     ['Vzhled „tužka“, světlý a tmavý motiv, logo', 'ocLook.js logo.js', 'logo app-ui app-sidebar'],
-    ['Chaty vlevo: složky, hledání, řazení, stav práce', 'ocChats.js', 'app-sidebar oc-chats-busy chat-activity-ui oc-chats-refresh oc-chat-status-scope oc-chat-actions-layout', 'oc:panel oc:prefs'],
+    ['Chaty vlevo: složky, projekty, hledání, řazení, stav práce', 'ocChats.js projectFolders.js', 'app-sidebar project-folders oc-chats-busy chat-activity-ui oc-chats-refresh oc-chat-status-scope oc-chat-actions-layout', 'oc:panel oc:prefs oc:projectFolders'],
     ['Názvy chatů', 'chatTitle.js', 'chat-title-short'],
     ['Jméno a fotka profilu', 'profile.js', 'app-sidebar oc-profile-menu'],
     ['Výběr složky projektu (připnuté, nedávné, zapomenout)', 'pickerPreload.js preload.js', 'picker-js picker-keyboard picker-projects', 'picker:* oc:pickFolder workspace:pick'],

@@ -1,6 +1,6 @@
 # Funkce czek-ai a jejich ověření
 
-Vytváří `node tools/funkce.mjs` ze seznamu `tools/funkce/seznam.mjs` a výsledků `tools/funkce/vysledky.json`. Verze 0.15.146, 2026-12-27 20:45.
+Vytváří `node tools/funkce.mjs` ze seznamu `tools/funkce/seznam.mjs` a výsledků `tools/funkce/vysledky.json`. Verze 0.15.146, 2026-12-27 23:28.
 
 **212 funkcí:** ok 143, omezeně 9, zčásti 5, nelze 51, neověřeno 4. „Omezeně“ = funguje, ale služba dává jen část (limit, jiná cena), „zčásti“ = chybí část zkoušek, „nelze“ = bez účtu nebo klíče se nedá ověřit.
 
@@ -29,10 +29,10 @@ Vytváří `node tools/funkce.mjs` ze seznamu `tools/funkce/seznam.mjs` a výsle
 | č. | funkce | stav | ověření | naposled |
 |---|---|---|---|---|
 | B1 | Okno bez horní lišty Windows, tlačítka okna | ok | 3/3 testů | 2026-12-27 01:03 |
-| B2 | Vzhled „tužka“, světlý a tmavý motiv, logo | ok | 3/3 testů | 2026-12-26 20:35 |
-| B3 | Chaty vlevo: složky, hledání, řazení, stav práce | ok | 6/6 testů | 2026-12-26 20:44 |
+| B2 | Vzhled „tužka“, světlý a tmavý motiv, logo | ok | 3/3 testů | 2026-12-27 23:11 |
+| B3 | Chaty vlevo: složky, projekty, hledání, řazení, stav práce | ok | 7/7 testů | 2026-12-27 23:11 |
 | B4 | Názvy chatů | ok | 1/1 testů | 2026-12-26 20:35 |
-| B5 | Jméno a fotka profilu | ok | 2/2 testů | 2026-12-26 20:44 |
+| B5 | Jméno a fotka profilu | ok | 2/2 testů | 2026-12-27 23:11 |
 | B6 | Výběr složky projektu (připnuté, nedávné, zapomenout) | ok | 3/3 testů | 2026-12-26 20:35 |
 | B7 | Dotaz, jestli věříš cizí složce | ok | 2/2 testů | 2026-12-26 20:35 |
 | B8 | Výsledek nad polem: otevřít web, appku, dokument; výsledek testů | ok | 2/2 testů | 2026-12-26 20:35 |
@@ -42,7 +42,7 @@ Vytváří `node tools/funkce.mjs` ze seznamu `tools/funkce/seznam.mjs` a výsle
 | B12 | Který model pracuje, kolik zbývá, poslední chyba | ok | 3/3 testů | 2026-12-26 20:35 |
 | B13 | Vlastní výběr modelu a agenta u zprávy | ok | 4/4 testů | 2026-12-27 01:07 |
 | B14 | Otázky a povolení od agenta | ok | 2/2 testů | 2026-12-26 20:35 |
-| B15 | Přehrávač videa vedle chatu | ok | 2/2 testů | 2026-12-25 23:57 |
+| B15 | Přehrávač videa vedle chatu | ok | 2/2 testů | 2026-12-27 23:11 |
 | B16 | Terminál v okně | ok | 1/1 testů | 2026-12-25 23:57 |
 | B17 | Prázdné okno se samo obnoví | ok | 8/8 testů | 2026-12-26 20:44 |
 | B18 | Hlídání, že chat má modely | ok | 4/4 testů | 2026-12-26 20:44 |

@@ -16,6 +16,7 @@ const { PROVIDERS, scoreModel, chatUrlOf } = require('./providers');
 const { streamChat } = require('./llm');
 const { keyKind, keyVerdict } = require('./keyTest');
 const { ocGet, opened: ocOpened } = require('./ocGet');
+const { createProjectFolders, ProjectFolderError } = require('./projectFolders');
 const horde = require('./horde');
 const { createProxy, listen } = require('./proxy');
 const opencode = require('./opencode');
@@ -266,6 +267,8 @@ const DEFAULTS = {
   pinnedFolders: [], // rychlý přístup: ručně připnuté složky
   recentFolders: [], // rychlý přístup: naposledy otevřené projekty
   forgotFolders: [], // ručně odebrané z nedávných (OpenCode by je jinak vracel ze svého seznamu)
+  ocProjectFolders: [], // ručně přidané projekty v levém panelu OpenCode
+  ocHiddenProjectFolders: [], // skryté projekty levého panelu OpenCode
   ocClassicLayout: true, // OpenCode: chaty svisle vlevo místo tabů
   tiers: {}, // tierlisty: úpravy vestavěných (max/high/mid/low/unfiltered) + vlastní (viz tiers.js)
   ocOnlyTiers: true, // v nabídce modelů OpenCode jen tierlisty Zdarmy (ne stovky jednotlivých modelů)
@@ -3001,6 +3004,25 @@ ipcMain.handle('oc:pickFolder', (e, opts) => {
     w.webContents.on('will-navigate', (ev) => ev.preventDefault());
     w.loadFile(path.join(__dirname, 'renderer', 'picker.html'));
   });
+});
+
+const projectFolders = createProjectFolders({
+  settings: () => settings,
+  saveSettings,
+});
+ipcMain.handle('oc:projectFolders', async (e, operation, arg) => {
+  if (!ocWin || ocWin.isDestroyed() || e.sender !== ocWin.webContents) return { ok: false, error: { code: 'forbidden' } };
+  try {
+    let value;
+    if (operation === 'get') value = projectFolders.state();
+    else if (operation === 'add') value = await projectFolders.add(arg?.directory);
+    else if (operation === 'remove') value = await projectFolders.remove(arg);
+    else throw new ProjectFolderError('invalid_action');
+    return { ok: true, value };
+  } catch (err) {
+    logLine('[projekty]', err?.code || 'project_action_failed', err?.details || '', err?.message || err);
+    return { ok: false, error: { code: err?.code || 'project_action_failed', details: err?.details || {} } };
+  }
 });
 
 ipcMain.handle('picker:data', (e) => (fromPicker(e) ? pickerData() : null));

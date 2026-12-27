@@ -13,6 +13,7 @@ const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'zd-si
 const x = (n) => { const d = path.join(base, n); fs.mkdirSync(d, { recursive: true }); return d; };
 const ud = x('userdata');
 const project = x('projekt');
+const emptyProject = x('novy-projekt');
 const shots = process.env.SHOTS || base;
 const CDP = Number(process.env.SIDEBAR_CDP_PORT) || 9377;
 const OC_PORT = Number(process.env.SIDEBAR_OC_PORT) || 4377;
@@ -31,6 +32,7 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
     await until('!!window.__czekOpenSettings && !!document.querySelector("[data-czek-profile]")', 'okno OpenCode', 360);
     const heading = await ev('document.querySelector("[data-czek-list] h3")?.textContent');
     assert.strictEqual(heading, 'Složky', 'složky a chaty v jednom seznamu');
+    assert.strictEqual(await ev('!!document.querySelector("[data-czek-add-folder]")'), true, 'tlačítko pro přidání projektu');
     assert.strictEqual(await ev('!!document.querySelector("[data-czek-tabs]")'), false, 'bez přepínače Složky | Chaty');
     assert.strictEqual(await ev('!!document.querySelector("[data-czek-open-folder]")'), false, 'bez tlačítka Otevřít složku');
     assert.strictEqual(await ev('getComputedStyle(document.querySelector("[data-czek-foot]")).borderTopWidth'), '0px', 'bez čáry nad profilem');
@@ -89,6 +91,73 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
     const openBar = await ev(BAR);
     assert.strictEqual(openBar.title, 'projekt', 'v liště je složka projektu: ' + JSON.stringify(openBar));
     assert.ok(openBar.searchHidden && openBar.back && openBar.navW > 200 && openBar.navW < 300 && openBar.navTop <= 1, 'lišta a užší panel: ' + JSON.stringify(openBar));
+
+    const saved = await ev(`window.__ZDARMA__.projectFolders('add', { directory: ${JSON.stringify(emptyProject)} })`);
+    assert.ok(saved?.ok, 'přidání prázdného projektu přes hlavní proces');
+    const hasProject = `(() => [...document.querySelectorAll('[data-czek-folder-group]')].some((g) => g.getAttribute('data-dir') === ${JSON.stringify(fs.realpathSync(emptyProject))}))()`;
+    await until(hasProject, 'prázdný projekt v sidebaru');
+    const header = `[...document.querySelectorAll('[data-czek-folder-group]')].find((g) => g.getAttribute('data-dir') === ${JSON.stringify(fs.realpathSync(emptyProject))})`;
+    const projectRow = await ev(`(() => {
+      const group = ${header};
+      const row = group?.querySelector('[data-czek-folder-head]');
+      const addAgent = group?.querySelector('[data-czek-project-new]');
+      row?.querySelector('[data-czek-folder]')?.focus();
+      return {
+        title: addAgent?.title,
+        plusOpacity: addAgent && getComputedStyle(addAgent).opacity,
+        rowBackground: row && getComputedStyle(row).backgroundColor,
+      };
+    })()`);
+    assert.strictEqual(projectRow.title, `Nový agent v ${path.basename(emptyProject)}`, 'plus zakládá chat v projektu');
+    assert.strictEqual(projectRow.plusOpacity, '1', 'plus se objeví při zaměření řádku');
+    assert.notStrictEqual(projectRow.rowBackground, 'rgba(0, 0, 0, 0)', 'zvýrazní se celý řádek projektu');
+
+    const projectChat = await fetch(`http://${OC}/session?directory=${encodeURIComponent(fs.realpathSync(emptyProject))}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Chat projektu' }),
+    }).then((r) => r.json());
+    const projectMenuProbe = await ev(`(() => {
+      const group = ${header};
+      const row = group?.querySelector('[data-czek-folder-head]');
+      if (!row) return { group: !!group, row: false, route: location.pathname };
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 240, clientY: 260 });
+      const dispatched = row.dispatchEvent(event);
+      return { group: true, row: true, prevented: event.defaultPrevented, dispatched, buttons: document.querySelectorAll('[data-czek-chat-menu] button').length };
+    })()`);
+    assert.deepStrictEqual(projectMenuProbe, {
+      group: true,
+      row: true,
+      prevented: true,
+      dispatched: false,
+      buttons: 1,
+    }, 'pravé kliknutí otevře nabídku projektu');
+    await until('document.querySelectorAll("[data-czek-chat-menu] button").length === 1', 'nabídka projektu');
+    const menuItem = await ev(`(() => {
+      const menu = document.querySelector('[data-czek-chat-menu]');
+      const button = menu?.querySelector('button');
+      return {
+        label: button?.textContent,
+        icon: !!button?.querySelector('[data-czek-remove-icon]'),
+        width: getComputedStyle(menu).minWidth,
+        radius: getComputedStyle(menu).borderRadius,
+      };
+    })()`);
+    assert.deepStrictEqual(menuItem, {
+      label: 'Odebrat z postranního panelu',
+      icon: true,
+      width: '220px',
+      radius: '12px',
+    }, 'nabídka obsahuje pouze bezpečné odebrání ze sidebaru');
+    await cdp.shot(CDP, OC, path.join(shots, 'project-menu.png')).catch(() => {});
+    await ev('document.querySelector("[data-czek-chat-menu] button").click()');
+    await until(`![...document.querySelectorAll('[data-czek-folder-group]')].some((g) => g.getAttribute('data-dir') === ${JSON.stringify(fs.realpathSync(emptyProject))})`, 'skrytý projekt');
+    assert.ok(fs.existsSync(emptyProject), 'odebrání ze seznamu zachová soubory projektu');
+    const remaining = await fetch(`http://${OC}/experimental/session?roots=true&limit=2000&directory=${encodeURIComponent(fs.realpathSync(emptyProject))}`).then((r) => r.json());
+    assert.ok(Array.isArray(remaining) && remaining.some((chat) => chat.id === projectChat.id), 'odebrání zachová chat projektu');
+    const restored = await ev(`window.__ZDARMA__.projectFolders('add', { directory: ${JSON.stringify(emptyProject)} })`);
+    assert.ok(restored?.ok, 'projekt jde znovu přidat');
+    await until(hasProject, 'znovu přidaný projekt');
+    assert.ok(fs.existsSync(emptyProject), 'znovu přidaná složka stále existuje');
+
     await ev(TOGGLE);
     await until('!(' + OPEN + ')', 'zavřený levý panel', 20);
     await wait(250);
@@ -96,7 +165,72 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
     assert.ok(closedBar.title && closedBar.searchHidden && closedBar.newHidden && closedBar.back && closedBar.navW < 8, 'lišta se zavřeným panelem: ' + JSON.stringify(closedBar));
     await ev(TOGGLE);
     await until(OPEN, 'levý panel znovu', 20);
+    const hoverPoint = await ev(`(() => {
+      const row = ${header}?.querySelector('[data-czek-folder-head]');
+      const r = row?.getBoundingClientRect();
+      return r && { x: r.left + 16, y: r.top + r.height / 2 };
+    })()`);
+    const page = await cdp.page(CDP, OC);
+    assert.ok(hoverPoint && page, 'řádek projektu je viditelný pro vizuální kontrolu');
+    await cdp.call(page, 'Input.dispatchMouseEvent', { ...hoverPoint, type: 'mouseMoved' });
+    await wait(100);
+    const hoverState = await ev(`(() => {
+      const group = ${header};
+      const row = group?.querySelector('[data-czek-folder-head]');
+      const addAgent = group?.querySelector('[data-czek-project-new]');
+      return { plusOpacity: addAgent && getComputedStyle(addAgent).opacity, background: row && getComputedStyle(row).backgroundColor };
+    })()`);
+    assert.strictEqual(hoverState.plusOpacity, '1', 'plus se zobrazí při najetí');
+    assert.notStrictEqual(hoverState.background, 'rgba(0, 0, 0, 0)', 'při najetí se zvýrazní celý řádek');
+    await cdp.shot(CDP, OC, path.join(shots, 'sidebar-hover.png')).catch(() => {});
+    await ev(`(() => {
+      const group = ${header};
+      if (!group?.querySelector('[data-czek-chat-options]')) group?.querySelector('[data-czek-folder]')?.click();
+    })()`);
+    await until(`${header}?.querySelector('[data-czek-chat-options]')`, 'chat v projektu pro kontrolu zarovnání');
+    const iconAlignment = await ev(`(() => {
+      const group = ${header};
+      const plus = group?.querySelector('[data-czek-project-new]')?.getBoundingClientRect();
+      const dots = group?.querySelector('[data-czek-chat-options]')?.getBoundingClientRect();
+      return plus && dots ? Math.abs((plus.left + plus.width / 2) - (dots.left + dots.width / 2)) : null;
+    })()`);
+    assert.ok(iconAlignment <= 1, `plus a tři tečky jsou ve stejné svislé ose (odchylka ${iconAlignment}px)`);
+    const dotsPoint = await ev(`(() => {
+      const button = ${header}?.querySelector('[data-czek-chat-options]');
+      const r = button?.getBoundingClientRect();
+      return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    assert.ok(dotsPoint, 'tlačítko se třemi tečkami je viditelné');
+    await cdp.call(page, 'Input.dispatchMouseEvent', { ...dotsPoint, type: 'mouseMoved' });
+    await wait(100);
+    const iconsVisible = await ev(`(() => {
+      const group = ${header};
+      return {
+        plus: getComputedStyle(group?.querySelector('[data-czek-project-new]')).opacity,
+        dots: getComputedStyle(group?.querySelector('[data-czek-chat-options]')).opacity,
+      };
+    })()`);
+    assert.deepStrictEqual(iconsVisible, { plus: '1', dots: '1' }, 'při najetí na chat jsou vidět oba zarovnané ovládací prvky');
+    await cdp.shot(CDP, OC, path.join(shots, 'sidebar-icons-aligned.png')).catch(() => {});
+    const plusPoint = await ev(`(() => {
+      const button = ${header}?.querySelector('[data-czek-project-new]');
+      const r = button?.getBoundingClientRect();
+      return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    assert.ok(plusPoint, 'tlačítko plus je viditelné při najetí');
+    await cdp.call(page, 'Input.dispatchMouseEvent', { ...plusPoint, type: 'mouseMoved' });
+    await wait(100);
+    const plusHover = await ev(`(() => {
+      const button = ${header}?.querySelector('[data-czek-project-new]');
+      return { title: button?.title, background: button && getComputedStyle(button).backgroundColor };
+    })()`);
+    assert.strictEqual(plusHover.title, `Nový agent v ${path.basename(emptyProject)}`, 'tooltip plusu určuje projekt');
+    assert.notStrictEqual(plusHover.background, 'rgba(0, 0, 0, 0)', 'tlačítko plus dostane vlastní hover stav');
+    await cdp.shot(CDP, OC, path.join(shots, 'sidebar-plus-hover.png')).catch(() => {});
     await cdp.shot(CDP, OC, path.join(shots, 'sidebar-left.png')).catch(() => {});
+    const projectRoute = `/${Buffer.from(fs.realpathSync(emptyProject)).toString('base64url')}/session`;
+    await ev(`(() => ${header}?.querySelector('[data-czek-project-new]')?.click())()`);
+    await until(`location.pathname.startsWith(${JSON.stringify(projectRoute)})`, 'nový chat v projektu');
     console.log('app-sidebar OK, snímek', path.join(shots, 'sidebar.png'));
   } finally {
     try { execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' }); } catch { child.kill(); }

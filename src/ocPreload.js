@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('__ZDARMA__', {
   bypassPermissionNotices: () => bypassPermissionNotices,
   /** @returns {Promise<string|string[]|null>} */
   pickFolder: (opts) => ipcRenderer.invoke('oc:pickFolder', { title: String(opts?.title || ''), multiple: !!opts?.multiple }),
+  projectFolders: (operation, arg) => ipcRenderer.invoke('oc:projectFolders', String(operation || ''), arg),
   openSettings: (page) => ipcRenderer.invoke('oc:openSettings', page || 'providers'),
   openMonitor: () => ipcRenderer.invoke('oc:openMonitor'),
 });

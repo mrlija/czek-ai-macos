@@ -23,7 +23,8 @@ const root = {
 };
 const busy = { abc: { type: 'idle' } };
 const sidebarBits = {
-  projects: [], openFolders: {}, moreIn: {}, isRootDir: () => false, ago: () => '1m', known: true,
+  projects: [], manualProjects: [], hiddenProjects: [], sameDir: (a, b) => a === b,
+  openFolders: {}, moreIn: {}, isRootDir: () => false, ago: () => '1m', known: true,
   localStorage: { setItem() {} }, location: { assign() {} }, window: {},
 };
 const fill = vm.runInNewContext(source.slice(start, end) + '\nfill;', {
@@ -64,7 +65,8 @@ function calendarGroups(now, datedChats) {
     busy: {}, busyDir: '/project', busyUntil: 15_000, performance: { now: () => 0 },
     T: { folders: 'Folders', openFolder: 'Open folder', showMore: 'More', showLess: 'Less', now: 'now', month: 'mo' },
     el, folder: s => s, b64: s => Buffer.from(s).toString('base64url'),
-    projects: [], openFolders: { '/project': true }, moreIn: {}, isRootDir: () => false, known: true,
+    projects: [], manualProjects: [], hiddenProjects: [], sameDir: (a, b) => a === b,
+    openFolders: { '/project': true }, moreIn: {}, isRootDir: () => false, known: true,
     ago: (t) => {
       const days = Math.round((Date.parse(now) - t) / 86400000);
       return days <= 0 ? 'now' : days + 'd';
