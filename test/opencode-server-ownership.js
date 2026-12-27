@@ -8,7 +8,7 @@ const { EventEmitter } = require('node:events');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/opencodeServer.js'), 'utf8');
 
-function fixture(externalTitle) {
+function fixture(externalTitle, health = { healthy: true, version: '1.19.5' }, platform = 'win32', status = 200) {
   const preferred = 4096;
   const alternate = 4367;
   const fakeBin = path.join(__dirname, 'synthetic-opencode.exe');
@@ -26,6 +26,7 @@ function fixture(externalTitle) {
         child.exitCode = null;
         child.killed = false;
         child.pid = 7001;
+        child.kill = () => killed.push(String(child.pid));
         spawned.push({ bin, args, child });
         return child;
       },
@@ -50,26 +51,40 @@ function fixture(externalTitle) {
     if (id === 'os') return { homedir: () => path.dirname(fakeBin) };
     if (id === 'path') return path;
     if (id === './ocGet') return { opened: new Set() };
+    if (id === './installer') return require('../src/installer');
     throw new Error('Unexpected dependency: ' + id);
   };
   vm.runInNewContext(source, {
     module, require: requireFake,
-    process: { platform: 'win32', env: { OPENCODE_BIN: fakeBin, SHELL: 'synthetic' } },
+    process: { platform, env: { OPENCODE_BIN: fakeBin, SHELL: 'synthetic' } },
     AbortSignal, setTimeout,
     async fetch(url) {
       const port = Number(new URL(url).port);
       requests.push(port);
       const title = port === preferred ? externalTitle : 'OpenCode';
-      return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(0), text: async () => '<title>' + title + '</title>' };
+      if (port === preferred && url.endsWith('/global/health') && health !== 'html') {
+        return Response.json(health);
+      }
+      if (port === preferred && url.endsWith('/global/config')) return new Response('{}', { status });
+      return new Response('<title>' + title + '</title>', { headers: { 'content-type': 'text/html' } });
     },
   });
   return { server: new module.exports.OpencodeServer(), preferred, alternate, fakeBin, spawned, killed, binds, requests };
 }
 
 (async () => {
+  // OpenCode 2.5.1 vrací na /global/health i /global/config HTML s HTTP 200, ale POST /session končí 405.
+  for (const [health, status] of [['html', 200], [{ healthy: true, version: '2.5.1' }, 200],
+    [{ healthy: false, version: '1.19.5' }, 200], [{ healthy: true, version: '1.19.5' }, 499]]) {
+    const { server, preferred, alternate, spawned, killed } = fixture('OpenCode', health, 'darwin', status);
+    assert.equal(await server.start(preferred), 'http://127.0.0.1:' + alternate + '/', 'incompatible API must not serve the chat');
+    assert.equal(spawned.length, 1);
+    server.stop();
+    assert.deepEqual(killed, ['7001']);
+  }
   // Stejná adresa = stejný localStorage okna (šířky panelů, nastavení OpenCode) a žádný druhý proces nad stejnou databází.
-  {
-    const { server, preferred, spawned, killed } = fixture('OpenCode');
+  for (const platform of ['darwin', 'win32']) {
+    const { server, preferred, spawned, killed } = fixture('OpenCode', undefined, platform);
     const url = 'http://127.0.0.1:' + preferred + '/';
     assert.equal(await server.start(preferred), url, 'a running OpenCode keeps its address');
     assert.equal(await server.start(preferred), url);

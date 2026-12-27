@@ -41,11 +41,13 @@ try {
       location.replace('/' + slug + '/session');
     }
   }
-  if (location.pathname !== '/') {
+  if (location.pathname !== '/' && !sessionStorage.getItem(routeRecovery)) {
     let routeChecks = 0;
     const recoverRoute = () => {
       try {
-        if (/unrecognised route|unrecognized route/i.test(document.body?.innerText || '')) {
+        // Po vykreslení chatu může být chybová hláška součástí dotazu nebo historie.
+        if (document.querySelector('[data-component="prompt-input"], form [contenteditable="true"], [data-timeline-row]')) return;
+        if (/^(?:Error:\s*)?Unrecogni[sz]ed route!\s*$/im.test(document.body?.innerText || '')) {
           sessionStorage.setItem(routeRecovery, '1');
           location.replace('/');
           return;

@@ -7,6 +7,7 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const { opened } = require('./ocGet');
+const { OC_VERSION } = require('./installer');
 
 const IS_WIN = process.platform === 'win32';
 const EXE = IS_WIN ? 'opencode.exe' : 'opencode';
@@ -122,6 +123,17 @@ async function isOpencodeAt(port) {
   } catch { return false; }
 }
 
+// OpenCode 2.x vrací i pro neznámé GET cesty úvodní HTML se stavem 200. Relace ale používají jiné API.
+async function canReuseServer(port) {
+  if (!await isOpencodeAt(port)) return false;
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/global/health`, { signal: AbortSignal.timeout(1500), redirect: 'error' });
+    if (!r.ok) return false;
+    const health = await r.json();
+    return health?.healthy === true && health.version === OC_VERSION && await serverStatus(port) === 200;
+  } catch { return false; }
+}
+
 /**
  * Odpovídá server i na dotazy, nejen na úvodní stránku? OpenCode načte globální nastavení jednou, při prvním dotazu, a výsledek si
  * pamatuje do konce. Když ten dotaz někdo zruší (stránka se zrovna načítá znovu), zapamatuje si „přerušeno“ a na všechno už vrací 499:
@@ -173,7 +185,7 @@ class OpencodeServer {
     const bin = findOpencode();
     if (!bin) throw new Error('OpenCode není nainstalovaný. Nainstaluj ho příkazem: npm i -g opencode-ai');
     let port = preferredPort;
-    if (await isOpencodeAt(port) && await serverStatus(port) !== 499) { this.port = port; return this.url; } // už běží (třeba z dřívějška)
+    if (await canReuseServer(port)) { this.port = port; return this.url; }
     if (!(await canBind(port))) port = await freePort();
     this.log = [];
     const child = spawn(bin, ['serve', '--port', String(port), '--hostname', '127.0.0.1', ...(this.extraArgs || [])], {

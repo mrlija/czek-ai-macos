@@ -2,6 +2,29 @@
 // Matcher pro auto-zotavení okna OpenCode: pozná hlášku o pádu markdown workeru, nic jiného nechytá.
 const assert = require('assert');
 const { markdownWorkerFailed, shouldReloadOnGone } = require('../src/ocRecover');
+const preloadSource = require('fs').readFileSync(require.resolve('../src/ocPreload'), 'utf8');
+
+// Preload běží v sandboxu. Ověříme jeho inicializaci s historií navigací a sdíleným úložištěm karty.
+const init = preloadSource.slice(0, preloadSource.indexOf('\n} catch {}') + '\n} catch {}'.length);
+function navigate(pathname, text, chat, storage = new Map()) {
+  const redirects = [], timers = [];
+  const values = (map) => ({ getItem: k => map.get(k), setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) });
+  require('vm').runInNewContext(init, {
+    require: () => ({ ipcRenderer: { sendSync: () => ({ startDir: '/tmp/Škola' }) } }),
+    localStorage: values(new Map()), sessionStorage: values(storage), TextEncoder, btoa,
+    location: { pathname, replace: url => redirects.push(url) },
+    document: { body: { innerText: text }, querySelector: () => chat ? {} : null },
+    setTimeout: fn => timers.push(fn),
+  });
+  while (timers.length) timers.shift()();
+  return redirects;
+}
+const storage = new Map(), error = 'Error: Unrecognised route!\n    at ku (runtime.js:3:25561)';
+assert.deepStrictEqual(navigate('/abc/session', error, true), [], 'hlášku lze vložit do chatu');
+assert.deepStrictEqual(navigate('/bad', error, false, storage), ['/']);
+assert.deepStrictEqual(navigate('/bad', error, false, storage), [], 'bez smyčky při opakovaném načtení');
+assert.deepStrictEqual(navigate('/', '', false, storage), [], 'po návratu na úvod se chybná trasa neotevře znovu');
+assert.deepStrictEqual(navigate('/', '', false, storage), ['/' + Buffer.from('/tmp/Škola').toString('base64url') + '/session']);
 
 // skutečné hlášky z bundlu OpenCode 1.19.5
 assert.ok(markdownWorkerFailed('Markdown highlighting worker failed'), 'hláška onerror');
