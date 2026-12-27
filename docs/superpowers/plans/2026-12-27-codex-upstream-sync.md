@@ -58,7 +58,7 @@ Captured locally on 27 December 2026 without contacting remotes:
 | `git status` | `main...origin/main` (no ahead/behind in status line); modified + untracked paths below |
 | `origin` | `git@github.com:mrlija/czek-ai-alpha.git` |
 | `upstream` | `https://github.com/LukasVitek67/czek-ai-alpha.git` (configure if missing: `git remote add upstream …`) |
-| `upstream/main` vs local | **Unknown** until Codex runs `git fetch upstream` |
+| `upstream/main` vs local | Fetched `803ad75335cad58ef1574f23e238be6387633a29`; common base `3cf30b62d0c72d0cdba2b6a41ef8797b342937d8`, fork-only 57 commits, upstream-only 27 commits |
 | Modified | `docs/superpowers/plans/2026-12-26-macos-parity-upgrade.md` (session checkpoint) |
 | Untracked | `docs/superpowers/plans/2026-12-27-codex-upstream-sync.md` (this plan) |
 
@@ -82,7 +82,7 @@ git log --oneline --left-right main...upstream/main | head -40
 
 ### A1. Protect local work
 
-- [ ] Stash checkpoint plan only:
+- [x] Stash checkpoint plan only:
 
 ```sh
 git stash push -m parity-plan-checkpoint -- docs/superpowers/plans/2026-12-26-macos-parity-upgrade.md
@@ -92,8 +92,8 @@ git stash push -m parity-plan-checkpoint -- docs/superpowers/plans/2026-12-26-ma
 
 ### A2. Merge
 
-- [ ] `git merge upstream/main` (merge commit only).
-- [ ] After merge: `git stash pop`; fix stash conflicts in the plan file if any; commit as `docs(plan): record macos parity session checkpoint`.
+- [x] `git merge upstream/main` (merge commit only).
+- [x] After merge: `git stash pop`; fix stash conflicts in the plan file if any; commit as `docs(plan): record macos parity session checkpoint`.
 - [ ] If merge aborts or conflicts: `git status`; list conflicted files grouped by area (`src/`, `test/`, `docs/`, `package.json`).
 
 ### A3. Resolve conflicts (priority order)
@@ -171,6 +171,13 @@ Commits: one logical change per commit, subject only, e.g. `fix(startup): requir
 **Exit B:** Checkpoint section reflects current HEAD; no secret scan failures; `origin/main` has parity progress commits.
 
 ---
+
+## Execution record — 27 December 2026
+
+- Merge completed as `5fd028f` with upstream first. The 17 conflict groups preserved upstream changes, then macOS shell, desktop guidance and route ownership behavior were restored in `d786189`, `1063ee2`, `a71d0ca` and `3e9641b`.
+- The first push advanced `origin/main` from `81c607d` to `d786189`. The second push is the final milestone after this checkpoint commit.
+- `npm run test:mac` passed after the final test change. The bounded `oc-poison` test exits within 15 seconds and reports `SKIP` when a 499 failure cannot be reproduced.
+- No OSMates or GUI permission steps were used. Packaged notarization, Gatekeeper, Finder, Keychain, Screen Recording, Intel and live-provider evidence remain deferred as documented in the parity plan.
 
 ## Phase C — Computer Use on host (no OSMates)
 

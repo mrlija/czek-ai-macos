@@ -231,3 +231,33 @@ manual. They include notarized distribution, Gatekeeper and Finder interaction, 
 and a live provider with a vision-capable model. Windows and Linux native reruns were not repeated in this pass.
 
 Keep these as separate proposals if classroom needs change. Intel artifacts require an Intel test machine. Bundled Git requires a size, license and cache review. A teacher distribution pack requires its own installation test. Developer ID signing and notarization require an Apple distribution decision. Tauri input automation requires a Mac-specific implementation beyond screenshots. VS Code panel parity requires testing [extension discovery](../../../vscode/czek-ai/extension.js) with the packaged app.
+
+## Session checkpoint — 27 December 2026, upstream sync continuation
+
+Current revision before this documentation commit: `3e9641b` on `main`. The frozen snapshot was merged with
+`upstream/main` at `803ad753` using a merge commit. The fork had 57 commits after the common base and upstream had
+27 new commits. Conflict resolution took upstream as the base, then restored macOS-specific shell, desktop guidance
+and server-ownership behavior in follow-up commits. The first push completed at `d786189`.
+
+Measured source-run evidence from this continuation
+
+- `npm run test:mac` passed after the final test change.
+- The applicable isolated macOS baseline remained 18/18 passing. Additional startup, update, recovery, model and
+  UI fixtures passed, including `chat-activity-ui`, `oc-recover`, `app-first-chat`, `app-update-notify`,
+  `oc-restart-port` and `oc-fetch-hold`.
+- `app-early-start` passed once in 127.30 s but remained intermittent in diagnostic repeats. It is not treated as a
+  stable parity result.
+- The bounded `oc-poison` regression test completed in 6.94 s and returned `SKIP` because the synthetic 499 failure
+  could not be reproduced. The deterministic server-ownership regression still covers the 499 handling path.
+- Isolated OpenCode comparison showed pinned 1.19.5 serving JSON health/config/session routes. Homebrew 2.5.1
+  served HTML for those reads and rejected `POST /session` with 405. The exact reported browser bundle was not
+  reproduced, so the route issue is recorded as mitigated by compatibility checks and recovery tests, not proven fixed
+  for every OpenCode release.
+
+Deferred or blocked in this continuation
+
+- No OSMates snapshot, notarization, Developer ID signing, Gatekeeper/Finder launch, Keychain, Screen Recording,
+  clean-install, Intel, live-provider or native Windows/Linux comparison evidence was collected.
+- The release remains ad-hoc signed. Packaged parity and those manual or hardware-dependent rows stay open.
+- All tests used isolated profiles, temporary XDG directories and pinned local binaries. No credentials or real user
+  profiles were used.
