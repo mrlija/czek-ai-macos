@@ -36,6 +36,9 @@ const ALIASES = {
   'nemotron-3-5-lightning-30b-a3b': 'nemotron-3.5-lightning',
   'nemotron-3-5-super-vl': 'nemotron-3.5-super-vl',
   'nemotron-3.5-super-vl-120b-a12b': 'nemotron-3.5-super-vl',
+  // volný DeepSeek přímo v OpenCode je sestavení z 14. 12. (seznam awesome-free-ai-coding, 24. 12. 2026)
+  'deepseek-v4.1-flash-1214': 'deepseek-v4.1-flash-free',
+  'deepseek-v4.1-flash-1214-free': 'deepseek-v4.1-flash-free',
   // Google vrací u obou jmen modelVersion druhého z nich (ověřeno 25. 12. 2026)
   'gemini-4-helium': 'gemini-helium',
   'gemini-3.5-flash': 'gemini-3.6-flash',
@@ -202,13 +205,13 @@ function matcher(models, now, options) {
   let p = live ? null : proven(models, now, options);
   let seen = -Infinity;
   let next = Infinity;
-  let eff = null, bad = null;
+  let eff = null, bad = null, weakSet = null;
   const snapshot = () => {
     if (!live) return p;
     const time = Date.now();
     if (!Number.isFinite(time)) return {};
     if (!p || time < seen || time >= next) {
-      p = proven(models, time, options); eff = bad = null;
+      p = proven(models, time, options); eff = bad = weakSet = null;
       next = nextEvidenceChange(models, time);
     }
     seen = time;
@@ -224,6 +227,8 @@ function matcher(models, now, options) {
     list: snapshot,
     /** Sám na úlohách agenta vždycky selhal (aspoň jeden čerstvý běh, žádný úspěch). Neměřený model = false. */
     failed: (id) => { snapshot(); bad ||= new Set(evidenceRows(models, live ? Date.now() : now, { solo: true, slowS: Infinity }).filter((x) => !x.ok).map((x) => x.key)); return bad.has(modelKey(id)); },
+    /** Na samostatných úlohách agenta prokázaně pod prahem úspěšnosti (< MIN_RATE). Neměřený model = false. */
+    weak: (id) => { snapshot(); weakSet ||= new Set(evidenceRows(models, live ? Date.now() : now, { solo: true }).filter((x) => x.runs >= QUALITY.minRuns && x.rate < MIN_RATE).map((x) => x.key)); return weakSet.has(modelKey(id)); },
     /** Poměr počtu kroků proti ostatním (efforts výš), neměřený = null. */
     effort: (id) => { snapshot(); eff ||= efforts(models, live ? Date.now() : now); return eff[modelKey(id)] ?? null; },
   };

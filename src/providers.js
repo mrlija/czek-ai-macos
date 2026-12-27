@@ -195,7 +195,9 @@ const PROVIDERS = [
       // IT 27 (5. 12. 2026): přidány rodiny laguna/step-/inkling — živé chat modely z /v1/models, které
       // původní filtr nechytil. poolside/laguna-xs-2.1 OVĚŘEN e2e 8/8 ×2 (35,6/45,6 s, 0 chyb);
       // stepfun-ai/step-5-preview a thinkingmachines/inkling-2-small prošli živým tool-voláním probe (200).
-      return listOpenAIModels(this, key, (m) => /instruct|chat|coder|deepseek|qwen|kimi|glm|nemotron|gpt-oss|llama-3|llama-4|mistral|minimax|laguna|step-|inkling/i.test(m.id) && !/vl|vision|nvclip|cosmos|parakeet|fuyu|neva|kosmos/i.test(m.id))
+      // 26. 12. 2026: „vl“ ve filtru zahazovalo i Nemotron 3.5 Super VL (text, obrázky, nástroje, kontext 1M). Skutečný krok agenta
+      // s 49 570 tokeny: první odpověď 3,1 s, zopakovaný 0,8 s (47 696 tokenů z mezipaměti); limit 40 dotazů/min, 10 000/den.
+      return listOpenAIModels(this, key, (m) => /instruct|chat|coder|deepseek|qwen|kimi|glm|nemotron|gpt-oss|llama-3|llama-4|mistral|minimax|laguna|step-|inkling/i.test(m.id) && (/super-vl/i.test(m.id) || !/vl|vision|nvclip|cosmos|parakeet|fuyu|neva|kosmos/i.test(m.id)))
         .then((l) => [...this.extraModels.filter((x) => !l.some((m) => m.id === x.id)), ...l].map((m) => ({ ...m, tools: true })));
     },
   },
@@ -239,6 +241,123 @@ const PROVIDERS = [
         'Qwen/Qwen3-235B-A22B',
         'ZhipuAI/GLM-4.7-Flash',
       ]);
+    },
+  },
+  // --- 26. 12. 2026: ověřená adresa i seznam modelů, limity podle jejich stránek; odpověď půjde ověřit až s klíčem ---
+  {
+    id: 'dlnew',
+    name: 'dl.new',
+    baseUrl: 'https://api.dl.new/v1',
+    needsKey: true,
+    keyUrl: 'https://dl.new/keys',
+    note: 'DeepSeek V4.1 Flash zdarma: 10 milionů tokenů týdně (opakovaný začátek dotazu se počítá jen ze 2 %), obnova v pondělí. Přihlášení přes GitHub, bez karty. Vejde se i dlouhý krok agenta.',
+    headers: (key) => bearer(key),
+    listModels(key) {
+      return keyedList(this, key, (m) => /deepseek-v4\.1-flash/i.test(m.id), ['deepseek-v4.1-flash']);
+    },
+  },
+  // AIHubMix: každá trasa „…-free“ má na účet vlastní denní limit, takže klíč otevře tolik limitů, kolik je modelů (src/quota.js).
+  {
+    id: 'aihubmix',
+    name: 'AIHubMix',
+    baseUrl: 'https://aihubmix.com/v1',
+    needsKey: true,
+    keyUrl: 'https://console.aihubmix.com/workspaces/default/keys',
+    note: 'GLM 5.4, GLM 5.3, MiMo V2.6 Pro, MiniMax M3 a další zdarma, bez karty. Každý model má vlastní limit: 100 dotazů denně (MiniMax M3 500), 1 milion tokenů denně, 5 dotazů za minutu.',
+    headers: (key) => bearer(key),
+    listModels(key) {
+      const mine = ['coding-glm-5.4-free', 'coding-glm-5.3-free', 'xiaomi-mimo-v2.6-pro-free', 'coding-minimax-m3-free', 'coding-glm-5.2-free', 'coding-glm-5.3-flash-free', 'xiaomi-mimo-v2.6-flash-free', 'coding-glm-5.1-free', 'coding-minimax-m2.7-free'];
+      const long = /glm-5\.[2-9]|minimax-m3|mimo-v2\.[5-9]/;
+      return keyedList(this, key, (m) => /^(coding-(glm-(5|\d{2})|minimax-m(2\.7|[3-9]))|xiaomi-mimo-v(2\.[6-9]|[3-9])).*-free$/.test(m.id), mine)
+        .then((l) => l.map((m) => ({ ...m, tools: true, context: m.context || (long.test(m.id) ? 1000000 : 200000) })));
+    },
+  },
+  // Harvard SEAS (MadSys Lab), otevřený kód github.com/HarvardMadSys/hybridInference. Dotazy zaznamenává pro výzkum → říct to předem.
+  {
+    id: 'freeinference',
+    name: 'FreeInference (Harvard)',
+    baseUrl: 'https://freeinference.org/v1',
+    needsKey: true,
+    keyUrl: 'https://freeinference.org/signup',
+    note: 'GLM 5.3 Flash a DeepSeek V4 Flash s kontextem 1M od výzkumníků z Harvardu, bez karty, denní příděl se obnovuje v 1:00 (0:00 UTC). Jen pro dospělé. Dotazy i odpovědi se ukládají pro výzkum a anonymizované se mohou zveřejnit, takže sem neposílej nic soukromého.',
+    headers: (key) => bearer(key),
+    listModels(key) {
+      return keyedList(this, key, (m) => /^(glm-5\.3-flash|deepseek-v4-flash|qwen4-35b-a3b|qwen3\.6-35b)$/i.test(m.id), ['glm-5.3-flash', 'deepseek-v4-flash', 'qwen4-35b-a3b'])
+        .then((l) => l.map((m) => ({ ...m, tools: true, context: m.context || (/qwen3/.test(m.id) ? 262144 : 1000000) })));
+    },
+  },
+  {
+    id: 'dahl',
+    name: 'Dahl Inference',
+    baseUrl: 'https://inference.dahl.global/v1',
+    needsKey: true,
+    keyUrl: 'https://inference.dahl.global/account',
+    note: '100 milionů tokenů jednorázově, stačí jméno (bez e-mailu a karty): GLM 5.3 Flash, DeepSeek V4 Flash, MiniMax M2.7. Po registraci převeď na stránce účtu tokeny ke klíči, jinak vrací chybu 402. Po 7 dnech bez dotazu zbytek propadne. Dotazy zpracovávají nezávislí provozovatelé.',
+    headers: (key) => bearer(key),
+    listModels(key) {
+      return keyedList(this, key, (m) => CHAT_FAMILIES.test(m.id) && !NOT_LLM.test(m.id), ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4-Flash-0731', 'MiniMaxAI/MiniMax-M2.7'])
+        .then((l) => l.map((m) => ({ ...m, tools: true })));
+    },
+  },
+  {
+    id: 'zro',
+    name: 'Zro (MoonMath)',
+    baseUrl: 'https://zro.moonmath.ai/v1',
+    needsKey: true,
+    keyUrl: 'https://zro.moonmath.ai/get-started?plan=free',
+    note: 'DeepSeek V4.1 Flash zdarma každý den, kontext 256k, bez karty. Velikost denního přídělu neuvádí. Dotazy z volného přídělu si může uložit.',
+    headers: (key) => bearer(key),
+    listModels(key) {
+      return keyedList(this, key, (m) => /^deepseek-v4\.1-flash$/i.test(m.id), ['deepseek-v4.1-flash'])
+        .then((l) => l.map((m) => ({ ...m, tools: true, context: Math.min(m.context || 262144, 262144) })));
+    },
+  },
+  {
+    id: 'inferx',
+    name: 'InferX',
+    baseUrl: 'https://model.inferx.net/v1',
+    needsKey: true,
+    keyUrl: 'https://model.inferx.net/login',
+    note: 'Volné otevřené modely (DeepSeek V4 Flash, Qwen 3.6 27B a 35B, Gemma 4 31B) s kontextem od 262k. Dotazy podle podmínek neukládá. Limity neuvádí.',
+    headers: (key) => bearer(key),
+    listModels(key) {
+      return keyedList(this, key, (m) => zeroPrice(m.pricing?.prompt, m.pricing?.completion) || /^(deepseek-v4-flash|gemma-4-31b-it-fp8|qwen3\.6-(27b|35b-a3b)-fp8)$/i.test(m.id), ['deepseek-v4-flash', 'Qwen3.6-35B-A3B-FP8', 'Qwen3.6-27B-FP8', 'gemma-4-31B-it-fp8']);
+    },
+  },
+  {
+    id: 'inferbase',
+    name: 'Inferbase',
+    baseUrl: 'https://api.inferbase.ai/v1',
+    needsKey: true,
+    keyUrl: 'https://inferbase.ai/register',
+    note: 'Zdarma 5 000 dotazů měsíčně, nejvýš 100 denně, bez karty: DeepSeek V4 Flash, GPT-OSS 120B, Qwen 3.6 27B, Gemma 4 31B.',
+    headers: (key) => bearer(key),
+    listModels(key) {
+      return keyedList(this, key, (m) => /^(openai-gpt-oss-120b|deepseek-v4-flash|qwen3-6-27b|google-gemma-4-31b-it)$/i.test(m.id), ['deepseek-v4-flash', 'openai-gpt-oss-120b', 'qwen3-6-27b', 'google-gemma-4-31b-it']);
+    },
+  },
+  {
+    id: 'vaaya',
+    name: 'Vaaya',
+    baseUrl: 'https://vaaya.ai/api/llm/v1',
+    needsKey: true,
+    keyUrl: 'https://vaaya.ai/free-llm-api/key',
+    note: 'DeepSeek V4.1 Flash, GPT-OSS 120B a Gemma 4 zdarma, 200 000 tokenů denně (asi tři dlouhé kroky agenta), 30 dotazů za minutu. Účet GitHub starší 90 dní, bez karty.',
+    headers: (key) => bearer(key),
+    listModels(key) {
+      return keyedList(this, key, (m) => /:free$/.test(m.id) && !/kokoro|whisper|embed/i.test(m.id), ['deepseek/deepseek-v4.1-flash:free', 'openai/gpt-oss-120b:free', 'google/gemma-4-26b-a4b-it:free']);
+    },
+  },
+  {
+    id: 'llmkiwi',
+    name: 'LLM.kiwi',
+    baseUrl: 'https://api.llm.kiwi/v1',
+    needsKey: true,
+    keyUrl: 'https://llm.kiwi/login',
+    note: 'Nemotron 3 Ultra a Super, MiniMax M3 a M2.5 zdarma. Přihlášení přes Google nebo GitHub, bez karty. Limity neuvádí.',
+    headers: (key) => bearer(key),
+    listModels(key) {
+      return keyedList(this, key, (m) => m.id !== 'auto', ['nemotron-3-ultra', 'minimax-m3', 'nemotron-3-super', 'minimax-m2.5']);
     },
   },
   // --- portováno 22. 12. 2026 z MIT katalogu FreeLLMAPI (server/src/providers/index.ts) ---
@@ -873,19 +992,105 @@ function renameChosen(s) {
   return s;
 }
 
+// Jemné odlišení verzí uvnitř téže rodiny (5.6 > 5.5 > 5.4 > 5.3 > 5.2 > 5.1 > 5.0 > 5-turbo > 4.8 > 4.6).
+function versionBonus(rawId) {
+  const m = rawId.match(/(?:glm|gemini|qwen|deepseek[-_.]?v|kimi[-_.]?k|minimax[-_.]?m|mimo[-_.]?v|claude[-_](?:opus|sonnet|haiku|fable)|claude|gpt|grok|nemotron|mistral[-_](?:large|medium|small)|gemma)[-_.]?(\d+)(?:[._-](\d))?(?![\d]*b\b)/);
+  if (!m) return 0;
+  const v = Math.min(4, Number(m[1]) * 0.5 + Number(m[2] || 0) * 0.05);
+  return /-turbo\b/.test(rawId) ? Math.max(0, v - 0.15) : v;
+}
+
+// Orientační váha velikosti jen pro neznámé rodiny mimo tabulku Arena.ai (aby 120B/550B v názvu nepřebíjelo Elo).
+function effectiveSizeB(rawId) {
+  const total = rawId.match(/(?<![a-z\d.])(\d+(?:\.\d+)?)b\b/);
+  if (!total) return null;
+  const t = Number(total[1]);
+  const act = rawId.match(/[-_]a(\d+(?:\.\d+)?)b\b/) || rawId.match(/\b\d+a(\d+(?:\.\d+)?)b\b/);
+  return act ? Math.sqrt(t * Number(act[1])) : t;
+}
+
+// Žebříčkové skóre podle Arena.ai (LMArena Text + Code/WebDev, prosinec 2026).
+// 1 bod ve scoreModel = 1 Arena Elo bod nad 1000 (např. 1528 Elo → 528), takže pořadí přímo odpovídá veřejným benchmarkům.
+const ARENA_ELO = [
+  [/\bgpt-6(?:\.\d+)?[-_.]?astra/i, 1550],
+  [/claude[-_]opus[-_]?5[._-]6/i, 1535],
+  [/gemini-(?:4-)?carbon(?!.*lite)/i, 1528],
+  [/gemini-(?:4-)?argon(?!.*lite)/i, 1523],
+  [/gemini-(?:4-)?neon(?!.*lite)/i, 1515],
+  [/claude[-_]fable[-_]?5[._-]?2/i, 1510],
+  [/claude[-_]opus[-_]?5[._-]5/i, 1508],
+  [/claude[-_]fable[-_]?5(?:[._-]1)?(?![._-]\d)/i, 1504],
+  [/claude[-_]opus[-_]?(?:5(?![._-]\d)|4[._-][6-9])/i, 1502],
+  [/gemini-3(?:\.\d+)?-pro/i, 1500],
+  [/gemini-3\.8-flash(?!-lite)/i, 1498],
+  [/glm[-_.]?5[._-][4-9](?!.*(?:flash|air))/i, 1494],
+  [/mimo[-_.]v2\.[6-9][-_.]pro/i, 1491],
+  [/glm[-_.]?5[._-]3(?!.*(?:flash|air))/i, 1488],
+  [/kimi[-_]?k3(?:\.\d+)?(?:[-_.]pro)?/i, 1486],
+  [/\bgpt-5[._-][5-9](?!.*(?:terra|mini|nano))/i, 1485],
+  [/qwen-?3\.8[-_.]?(?:2\.4t|max|plus|pro|coder)|qwen-?4[-_.]?(?:max|plus|pro|coder)(?!.*a\d+b)/i, 1483],
+  [/deepseek[-_.]?v4(?:\.\d+)?(?:[-_.]pro)?(?!.*flash)/i, 1482],
+  [/claude[-_]sonnet[-_]?5/i, 1478],
+  [/gemini-(?:4-)?(?:hydrogen|helium)(?!.*lite)/i, 1478],
+  [/gemini-3\.7-flash(?!-lite)/i, 1477],
+  [/gemini-3\.6-flash(?!-lite)/i, 1475],
+  [/deepseek[-_.]?v4\.[1-9][-_.]?flash/i, 1474],
+  [/glm[-_.]?5(?:\.\d+)?[-_.]?flash/i, 1472],
+  [/\bgpt-5(?![.0-9]*[-_]?(?:mini|nano))|\bo[34](?![-_]?mini)\b/i, 1468],
+  [/grok-4(?![-_]?mini)/i, 1466],
+  [/claude[-_]sonnet[-_]?4[._-][5-9]/i, 1465],
+  [/glm[-_.]?5[._-]2(?!.*flash)/i, 1464],
+  [/glm[-_.]?5[._-]1(?!.*flash)/i, 1461],
+  [/minimax[-_]?m3(?!.*flash)/i, 1460],
+  [/glm[-_.]?5(?:[-_.]?turbo)?(?!.*(?:flash|[._-]\d))/i, 1458],
+  [/gemma-?4[-_:]?31b/i, 1452],
+  [/qwen3\.5-397b/i, 1451],
+  [/mistral-large-4/i, 1450],
+  [/qwen-?3-?coder.*480/i, 1444],
+  [/kimi[-_]?k2\.7[-_.]?code/i, 1442],
+  [/gemma-?4[-_:]?26b/i, 1441],
+  [/kimi[-_]?k2(?:\.[5-9]|-instruct)?/i, 1438],
+  [/deepseek[-_.]?v4[-_.]?flash|qwen3-235b|llama-3\.1-405b/i, 1434],
+  [/nemotron[-_.]?3[-_.]?ultra|nemotron-ultra-253b/i, 1426],
+  [/deepseek[-_.]?(?:v3|r1(?!-distill)|chat)/i, 1418],
+  [/gemini-2\.5-pro/i, 1415],
+  [/glm[-_.]?4\.[67](?!.*flash)/i, 1404],
+  [/minimax[-_]?m2\.[5-9]/i, 1400],
+  [/gemini-3-flash(?!-lite)/i, 1398],
+  [/\bgpt-4\.1(?![-_]?(?:mini|nano))|\bgpt-4o(?!-mini)|grok-3(?!-mini)/i, 1395],
+  [/gemini-2\.5-flash(?!-lite)/i, 1390],
+  [/devstral-(?:medium|large)|magistral-medium/i, 1380],
+  [/mistral-large/i, 1375],
+  [/qwen-?3-?coder(?!.*(?:30b|14b|7b|flash))/i, 1370],
+  [/gpt-oss[-_:]?120b/i, 1360],
+  [/nemotron-3\.5-super|nemotron-3-(?:super-)?120b/i, 1350],
+  [/minimax[-_]?m3.*flash|hy4[-_.]?\d*[-_.]?flash|particle-1(?=$|[:/])|glyph-cluster|beam(?:-free|-1\.0|-contributor)?(?=$|[:/])/i, 1345],
+  [/qwen-?[34](?:\.[6-8])?-(?:35b|32b|27b)(?!.*a[1-4]b)|command-a|mistral-medium|devstral|big-pickle|trinity-large|ernie-5|claude[-_]?haiku|\bgpt-5-mini|\bgpt-4\.1-mini|\bo[34]-mini/i, 1330],
+  [/qwen4-35b-a3b|qwen3\.[56]-35b-a3b|qwen3-30b-a3b|qwen-?[34][-_.]?(?:\d[-_.]?)?flash|nemotron-3\.5-lightning/i, 1320],
+  [/gemini-3\.[5-9]-flash-lite|llama-3[._]3-70b|llama-4-(?:maverick|scout)|glm[-_.]?4\.[5-7]v?(?:[-_.]flash)?/i, 1290],
+  [/mimo[-_.]v2\.[6-9][-_.]flash/i, 1265],
+  [/gemini-[23](?:\.[0-4])?-flash-lite|gpt-oss[-_:]?20b|openai-fast|codestral|nemotron-?(?:3-nano|nano-?3|3-omni)|mistral-small|magistral-small|qwen3\.5-(?:27b|14b)|mixtral/i, 1230],
+  [/ministral|inkling-2-(?:mini|small)|solar-mini|clef-flash|flint|muse[-_.]?ember|qwen3\.5-9b|laguna-xs|olala.*mini|lfm.*1\.7b|(?<!ge)mini(?!max)|nano|\blite\b|tiny|(?<![a-z\d.])[1-9](?:\.\d+)?b\b|(?<![a-z\d.])\d{2,3}m\b/i, 1140],
+];
+
+function arenaElo(rawId) {
+  for (const [re, elo] of ARENA_ELO) if (re.test(rawId)) return elo;
+  const eb = effectiveSizeB(rawId);
+  return eb != null ? Math.min(1340, 1120 + Math.log2(eb + 1) * 28) : 1240;
+}
+
 function scoreModel(m) {
-  const id = `${m.id} ${m.name || ''}`.toLowerCase();
-  let s = 0;
-  if (m.tools === true) s += 20;
-  else if (m.tools === false) s -= 40;
-  if (/coder|code|devstral|codestral/.test(id)) s += 6;
-  if (/deepseek|glm-5|kimi|qwen3|big-pickle|beam|minimax|gpt-oss-120b|nemotron-3-ultra|ultra|gemini-3|gemini-2\.5-pro|large/.test(id)) s += 8;
-  if (/flash|mini|nano|lite|small|lightning|2b|3b|4b|7b|8b|9b|fast/.test(id)) s -= 4;
-  const b = id.match(/(\d+)b\b/);
-  if (b) s += Math.min(8, Math.log2(Number(b[1]) + 1));
-  if (m.context) s += Math.min(4, Math.log2(m.context / 32000 + 1) * 2);
-  if (PROVEN.test(m.id)) s += 15; // ověřený měřením na skutečné úloze agenta (src/evidence.js)
-  if (m.local) s -= 10; // lokální nechme jako zálohu (bývají pomalejší)
+  // Skóre rodiny výhradně z m.id (popisek m.name nesmí zdědit cizí identitu, viz test/tiers.js).
+  const rawId = String(m.id || '').toLowerCase();
+  let s = arenaElo(rawId) - 1000;
+  if (m.tools === true) s += 3; // jen mírná přednost před neznámým (null), aby API bez příznaku tools neztrácelo 20 bodů
+  else if (m.tools === false) s -= 120;
+  if (/coder|devstral|kimi-k2\.7-code/.test(rawId) && !/qwen2\.5-coder-[1-9]b/.test(rawId)) s += 2;
+  s += versionBonus(rawId);
+  if (m.context) s += Math.min(2, Math.log2(m.context / 32000 + 1));
+  if (PROVEN.test(m.id)) s += 15; // ověřený měřením na skutečné úloze agenta (+15 Elo, src/evidence.js)
+  else if (PROVEN.weak(m.id)) s -= 12; // opakovaně pod polovinou úspěšných samostatných úloh
+  if (m.local) s -= 20; // lokální nechme jako zálohu (bývají pomalejší)
   if (m.eta != null) s += Math.min(5, m.workers || 1) - Math.min(25, m.eta / 10); // AI Horde: kratší fronta dřív
   return s;
 }
@@ -910,6 +1115,15 @@ const EN = {
   sambanova: ['Free without a card: gpt-oss-120b and Gemma 4 31B, but only 20 requests and 200,000 tokens per day. A small backup.'],
   modelscope: ['About ~125 free requests/day (~250 daily magic-grain quota), DeepSeek/Qwen/GLM. NOTE: requires an Alibaba Cloud CHINA-site (cn) account with Chinese real-name verification; unbound tokens return 401.'],
   cheapllm: ['Free host for DeepSeek V4.1 Flash (deepseek-v4.1-flash-1017). Email sign-up, no card. Queues under load instead of returning 429.'],
+  dlnew: ['DeepSeek V4.1 Flash free: 10 million tokens a week (a repeated start of the request counts only 2%), resets on Monday. GitHub sign-in, no card. Long agent steps fit.'],
+  aihubmix: ['GLM 5.4, GLM 5.3, MiMo V2.6 Pro, MiniMax M3 and more free, no card. Every model has its own limit: 100 requests a day (MiniMax M3 500), 1 million tokens a day, 5 requests a minute.'],
+  freeinference: ['GLM 5.3 Flash and DeepSeek V4 Flash with a 1M context from researchers at Harvard, no card, the daily allowance resets at 0:00 UTC. Adults only. Requests and replies are stored for research and may be published after anonymisation, so do not send anything private.'],
+  dahl: ['100 million tokens once, a username is enough (no e-mail, no card): GLM 5.3 Flash, DeepSeek V4 Flash, MiniMax M2.7. After signing up, move tokens to the key on the account page, otherwise it returns error 402. The rest expires after 7 days without a request. Requests are processed by independent operators.'],
+  zro: ['DeepSeek V4.1 Flash free every day, 256k context, no card. The size of the daily allowance is not stated. Requests from the free allowance may be stored.'],
+  inferx: ['Free open models (DeepSeek V4 Flash, Qwen 3.6 27B and 35B, Gemma 4 31B) with 262k+ context. Its terms say requests are not stored. Limits not stated.'],
+  inferbase: ['5,000 free requests a month, at most 100 a day, no card: DeepSeek V4 Flash, GPT-OSS 120B, Qwen 3.6 27B, Gemma 4 31B.'],
+  vaaya: ['DeepSeek V4.1 Flash, GPT-OSS 120B and Gemma 4 free, 200,000 tokens a day (about three long agent steps), 30 requests a minute. GitHub account older than 90 days, no card.'],
+  llmkiwi: ['Nemotron 3 Ultra and Super, MiniMax M3 and M2.5 free. Google or GitHub sign-in, no card. Limits not stated.'],
   longcat: ['Daily free quota from Meituan. Accepts email sign-up from outside mainland China (no Chinese ID verification required).'],
   anyapi: ['Free, no card, recurring 100k tokens/day on free and basic models (Llama 3.3 70B, Qwen3 Coder, Nemotron, Gemma).'],
   powertokens: ['Gateway with free glm-4.7-flash ($0/1M tokens). Returns temporary 429 when overloaded.'],

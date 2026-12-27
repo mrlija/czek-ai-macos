@@ -143,7 +143,9 @@ Složku `czek-ai-cache` přilož k aplikaci nebo instalátoru. Studenti pak mů�
 
 Ve škole často celá třída sdílí jednu IP adresu a s ní i limit služeb bez přihlášení. **Založ si proto vlastní klíče.**
 
-Při prvním spuštění bez klíčů se otevře Průvodce klíči. Najdeš ho také v menu czek-ai. Nabízí Gemini (od 18 let), OpenRouter, NVIDIA, Z.ai a OpenCode Zen. Každý vložený klíč ověří. Pro případ, že jedné službě dojde limit, průvodce doporučuje tři různé poskytovatele.
+Při prvním spuštění tě nastavení provede výběrem jazyka, klíči k modelům zdarma, předplatným, oprávněními agenta, zálohou a zkouškou. Dokud nastavení nedokončíš, připomíná se nad polem zprávy. Každý vložený klíč můžeš ověřit. Pro případ, že jedné službě dojde limit, se hodí klíče od tří různých poskytovatelů.
+
+V Nastavení → Připojení můžeš zapnout Claude Code, Codex nebo Antigravity a u zprávy vybrat, který program má odpovědět. Použije oficiální program na počítači a limity tvého plánu. Program můžeš změnit i uprostřed chatu.
 
 > [!IMPORTANT]
 > Klíče nikdy nevkládej do repozitáře, hlášení chyby, snímku obrazovky ani chatu. Pokud klíč unikne, hned ho u poskytovatele zruš a vytvoř nový. Smazání commitu nestačí.

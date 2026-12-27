@@ -484,57 +484,42 @@ function methodInstructions(skillFile) {
   const body = fs.readFileSync(skillFile, 'utf8').replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '').trim();
   return body + '\n';
 }
-/** Text pokynů ze SKILL.md skillu caveman: bez hlavičky a bez odstavce o aliasech na nepřibalené skills. */
+/**
+ * Pokyny skillu caveman do každého dotazu. Celý SKILL.md (4 700 znaků) šel do 26. 12. 2026 s každým krokem; tohle je jeho výtah
+ * se všemi pravidly bez příkladů a zdůvodnění. Celé znění má model ve skillu. skillFile jen dokládá, že skill je přibalený.
+ */
 function cavemanInstructions(skillFile) {
-  let body = fs.readFileSync(skillFile, 'utf8').replace(/\r\n/g, '\n');
-  body = body.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/^# caveman\n+/m, '');
-  body = body.replace(/^`\/caveman ultra`[^\n]*\n\n?/m, ''); // ultracave/megacave v aplikaci nejsou
-  return [
-    '# Caveman mode: ON by default in czek-ai',
-    '',
-    'The caveman skill is active for every response in this app, from the first message. Do not load it, do not announce it.',
-    'The user can switch it off for the session with "stop caveman" or "normal mode", and back on with "caveman mode".',
-    '',
-    body.trim(),
-    '',
-  ].join('\n');
+  fs.accessSync(skillFile);
+  return `# Caveman mode: ON by default in czek-ai
+
+Active for every response, from the first message; do not announce it. The user switches it off with "stop caveman" or "normal mode", back on with "caveman mode".
+
+Respond terse like smart caveman. All technical substance stay, only fluff die. A voice, not broken grammar:
+- Answer first, then the reason, then the next step. No greeting, preamble, hedging, recap or closing offer.
+- Short words, fragments fine, articles optional. Never drop not/never/no/only/except. One idea per sentence, max 20 words. No invented abbreviations.
+- Code, commands, paths, API names, numbers and errors verbatim. Show only changed lines, not whole files. Never delete or shorten comments you were not asked to change.
+- No text between routine tool calls; one line at a phase change, one line with the result.
+- Reply in the user's language; compress the style, not the language. No "caveman" label, no decorative tables or emoji.
+
+## When to break the rules
+Full sentences for: security warnings, irreversible actions, steps whose order matters, a confused user, questions to the user, and everything stored outside the chat (code, comments, commits, docs, messages).
+`;
 }
-const IS_WIN = process.platform === 'win32';
-const IS_MAC = process.platform === 'darwin';
-const SHELL_TIP = IS_WIN
-  ? '- Shell: the bash tool runs Git Bash on Windows, not PowerShell. Use forward slashes in paths. Set environment variables bash-style (`VAR=value command`), never `$env:VAR=...`. Windows commands called directly need doubled slashes for flags (`taskkill //F //PID 123`). Inside `cmd //c "..."` use normal single slashes (`cmd //c "taskkill /F /PID 123"`).'
-  : IS_MAC
-    ? '- Shell: the bash tool runs bash on macOS (zsh is the interactive shell). Use Unix paths (`/Users/...`, `~`). Environment variables are bash-style (`VAR=value command`). Do not use PowerShell or cmd syntax.'
-    : '- Shell: the bash tool runs bash on Linux. Use Unix paths (`/home/...`, `~`). Environment variables are bash-style (`VAR=value command`). Do not use PowerShell or cmd syntax.';
-const KILL_TIP = IS_WIN
-  ? '- Never kill processes by name (`taskkill //IM node.exe`, `killall node`, `Stop-Process -Name node`). That also kills the tools you are running on (the model router, other apps). Kill only the PID you started, found with `netstat -ano | grep :PORT` or from the log.'
-  : '- Never kill processes by name (`killall node`, `pkill -f node`, `taskkill //IM node.exe`). That also kills the tools you are running on (the model router, other apps). Kill only the PID you started, found with `lsof -nP -iTCP:PORT -sTCP:LISTEN` (macOS) / `ss -ltnp` (Linux) or from the log.';
-// look (snímek okna) je na Windows a na macOS; na Linuxu ho guard nenačítá.
-const LOOK_TIP = IS_WIN
-  ? '- You can SEE a running desktop app with the `look` tool: it screenshots the app window and a vision model describes the layout and every visible problem. After any change to a GUI (native/egui, Tauri, Electron), start the app and call `look` with a concrete question about what you changed and what the user complained about ("Is the album cover overlapping the text? Does the track list fill the window? Does pressing play show a playing state?"). Fix what it reports and look again. Never say a GUI works, and never copy it to the user, without having looked at it.'
-  : IS_MAC
-    ? '- You can SEE a running desktop app with the `look` tool: it screenshots the app window and a vision model describes the layout and every visible problem. After any change to a GUI (native/egui, Tauri, Electron), start the app and call `look` with a concrete question about what you changed and what the user complained about ("Is the album cover overlapping the text? Does the track list fill the window? Does pressing play show a playing state?"). Fix what it reports and look again. Never say a GUI works, and never copy it to the user, without having looked at it. The first capture needs Screen Recording permission for czek-ai.'
-    : '- There is no `look` tool on this platform (window capture is Windows and macOS only). For a GUI change, start the app and check it with a headless browser screenshot or ask the user to describe what they see; never claim a GUI works without checking it.';
 const AGENT_TIPS = `# Working rules (added by Zdarma)
-${SHELL_TIP}
-${KILL_TIP}
-- Slow, finite commands (builds, installs, and tests): the bash tool stops a command after 2 minutes by default, but \`cargo build --release\`, \`npx tauri build\` or the first \`npm install\` take 3–15 minutes. Pass the bash \`timeout\` parameter in milliseconds (e.g. \`600000\` = 10 min). Wait for the exit status before reporting success.
-- For verbose builds or tests, redirect output to a local log with \`> build.log 2>&1\` so the shell still returns the command's status. Inspect the log with \`tail -40 build.log\` in a separate command; every line you print stays in the conversation. Never sleep longer than 60 s in one command.
-- Fix compile/test errors in batches, not one at a time: get the full error list once, fix every error you see (several edit calls in one response), then re-run the check.
-- Copy oldString exactly from what you read; fix all errors of one region in one edit. If an edit fails, read the file again instead of guessing.
-- Facts from the task and its files (dates, versions, paths, numbers) beat what you remember or assume.
-- Work inside the project folder; with several projects in the working directory, cd into the one the user means.
-- Don't guess documentation URLs (each wrong guess is a 404 and a wasted step). Exact docs for installed versions are in the project: \`node_modules/<package>/\` (README, \`*.d.ts\` types, JSON schemas), Tauri config \`node_modules/@tauri-apps/cli/config.schema.json\` and \`src-tauri/gen/schemas/\`, Rust crates \`~/.cargo/registry/src/*/<crate>-<version>/\`. Search them with grep; fetch a URL only if the user gave it or a file links to it. Unsure of an API? Read its source there.
-- Never delete user files or reinstall everything to get past an error.
-- When you finish something the user opens or runs (app, page, document), end your reply with its full path.
-- For an app with a window, "it built and the process started" is not "it works". A blank or black window means a JavaScript error at startup. Read it without relaunching: after \`npm run build\`, run \`node <app-debugging skill folder>/scripts/cdp-console.cjs --dist ./dist\` (load the app-debugging skill for the path) — it prints the exception. Fix that error first, then check again until the page has content.
-- Dependencies: add with the package manager (\`cargo add <crate>\`, \`npm install <pkg>\`), never write versions from memory.
-- Frameworks: use the official scaffolder with its no-prompt flags (\`npm create tauri-app@latest app -- --template vanilla --manager npm --yes\`, \`cargo tauri init --ci\`; a prompt would hang the shell) and keep its layout (\`src-tauri/\`). Do not hand-write \`tauri.conf.json\` or icons, and do not create copies in other folders.
-- Keep reasoning short. Write a large file in several smaller write/edit calls, not one (output-token limit per reply).
-- Iterate in debug (\`cargo build\`, \`npm run dev\`); release builds only once at the end, e.g. for the Desktop copy — a Tauri release build alone takes minutes.
-- For a recognized app or dev-server launch when czek-guard background handling is enabled, run the direct command (npm run dev, cargo run) and let the guard start it in the background. Do not wrap that launch in shell backgrounding, sleep, or timeout. If the guard returns a log path, read the log instead of relaunching. Without guard handling, do not assume the command will detach; use the project's supported background launcher or leave it stopped and explain what is needed.
-${LOOK_TIP}
-- Images the user sends reach you as text: the image is saved in the project (\`.czek/obrazky/…\`, path given) and a vision model describes it. Use the saved file when the task needs the image itself.
+- Shell: bash is Git Bash on Windows, not PowerShell. Forward slashes in paths, \`VAR=value cmd\`, never \`$env:VAR=...\`. Windows commands called directly double flag slashes (\`taskkill //F //PID 123\`); inside \`cmd //c "..."\` use single slashes.
+- Never kill processes by name (\`taskkill //IM node.exe\`, \`killall node\`), it kills your tools too. Kill only the PID you started.
+- Slow, finite commands: bash stops after 2 minutes by default, but \`cargo build --release\`, \`npx tauri build\` or the first \`npm install\` take 3–15 minutes. Pass the bash \`timeout\` in milliseconds (\`600000\` = 10 min) and wait for the exit status. Redirect verbose ones with \`> build.log 2>&1\` and inspect the log (\`tail -40 build.log\`) in a separate command. Never sleep longer than 60 s.
+- Start an app or dev server with its plain command (npm run dev, cargo run), without shell backgrounding, sleep or timeout. A recognized launch runs in the background when czek-guard is enabled and you get a log path: read the log instead of relaunching.
+- Get the full list of compile or test errors once, fix all of them (several edits in one response), then check again. Copy oldString exactly from what you read; if an edit fails, read that part again instead of guessing.
+- Facts from the task and its files (dates, versions, paths, numbers) beat what you remember.
+- Work inside the project folder; with several projects there, use the one the user means. Never delete user files or reinstall everything to get past an error.
+- Don't guess documentation URLs. Docs for the installed versions are in the project: \`node_modules/<package>/\` (README, \`*.d.ts\`, JSON schemas), \`node_modules/@tauri-apps/cli/config.schema.json\`, \`src-tauri/gen/schemas/\`, \`~/.cargo/registry/src/*/<crate>-<version>/\`. Grep them; fetch a URL only if the user gave it or a file links to it.
+- Dependencies: \`cargo add <crate>\`, \`npm install <pkg>\`, never versions from memory. Frameworks: the official scaffolder with its no-prompt flags (\`npm create tauri-app@latest app -- --template vanilla --manager npm --yes\`, \`cargo tauri init --ci\`; a prompt would hang the shell), keep its layout, do not hand-write \`tauri.conf.json\` or icons.
+- Iterate in debug (\`cargo build\`, \`npm run dev\`); a release build only once at the end.
+- Keep reasoning short. Write a large file in several smaller write/edit calls (output-token limit per reply).
+- For an app with a window, "it built and started" is not "it works". After any change to a GUI start it and look at it: \`look\` (screenshot described by a vision model) or \`browser open app=…\`. A blank window means a JavaScript error at startup: load the app-debugging skill, its \`scripts/cdp-console.cjs --dist ./dist\` prints the exception. Never say a GUI works without having looked.
+- Images the user sends reach you as text: the file is saved in the project (\`.czek/obrazky/…\`) and a vision model describes it.
+- When you finish something the user opens or runs, end your reply with its full path.
 
 ## Second opinion
 - The task tool has a read-only "reviewer" (and "reviewer-alt" on another model). It costs a full extra run, so use it when a mistake would be expensive and you cannot check the result yourself by running it. Give it the request, the changed files and what to verify.
@@ -547,14 +532,10 @@ ${LOOK_TIP}
 const SYSTEM_FILE = () => path.join(CONFIG_DIR(), 'czek-system.md');
 function systemContext(i) {
   const L = ['# This computer and its user (detected by czek-ai)'];
-  if (i.os) L.push(`- OS: ${i.os}.` + (IS_WIN
-    ? ' A Windows path like C:\\Users\\x is /c/Users/x inside the bash tool.'
-    : ' Paths are Unix-style; ~ means the home folder.'));
-  if (i.shell) L.push(IS_WIN
-    ? `- The bash tool runs Git Bash (${i.shell}): ls, cat, grep, find, sed, curl work. PowerShell and cmd syntax do not.`
-    : `- The bash tool runs bash (${i.shell}; ${IS_MAC ? 'macOS' : 'Linux'}): ls, cat, grep, find, sed, curl work. PowerShell and cmd syntax do not.`);
+  if (i.os) L.push(`- OS: ${i.os}. A Windows path like C:\\Users\\x is /c/Users/x inside the bash tool.`);
+  if (i.shell) L.push(`- The bash tool runs Git Bash (${i.shell}): ls, cat, grep, find, sed, curl work. PowerShell and cmd syntax do not.`);
   L.push('- There is no `ls` or `list` tool. List files with the glob tool or with `ls` in the bash tool.');
-  if (i.user) L.push(`- User: ${IS_WIN ? 'Windows' : IS_MAC ? 'macOS' : 'Linux'} account "${i.user}", home ${i.home} (~ in bash).`);
+  if (i.user) L.push(`- User: Windows account "${i.user}", home ${i.home} (~ in bash).`);
   const dirs = [['Desktop', i.desktop], ['Documents', i.documents], ['Downloads', i.downloads]].filter(([, d]) => d);
   if (dirs.length) L.push(`- User folders: ${dirs.map(([n, d]) => `${n} ${d}`).join(', ')}.`);
   if (i.locale) L.push(`- System language: ${i.locale}. Reply in the language the user writes in.`);
@@ -920,7 +901,7 @@ function writeConfig(port, models, o = {}) {
   const before = JSON.stringify(cfg);
   cfg.$schema = cfg.$schema || 'https://opencode.ai/config.json';
   const localId = require('./localStrata').PROVIDER;
-  const generated = new Set([localId, ...require('./chatProviders').PROVIDERS.map(source => source.id)]);
+  const generated = new Set([localId, ...require('./chatProviders').PROVIDERS.map(source => source.id), ...require('./agents').PROVIDERS]);
   if (Array.isArray(cfg.enabled_providers) && cfg.enabled_providers.some(id => generated.has(id))) {
     cfg.enabled_providers = cfg.enabled_providers.filter(id => !generated.has(id));
     if (!cfg.enabled_providers.length) delete cfg.enabled_providers;

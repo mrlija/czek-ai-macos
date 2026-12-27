@@ -197,31 +197,67 @@ class ModelRegistry {
       ? models.filter((m) => m.usable && this.isUncensored(m))
       : models.filter((m) => m.usable && m.tools !== false);
     const favs = fav.map((k) => usable.find((m) => m.key === k)).filter(Boolean);
-    // prokládání podle poskytovatele: limit nebo chybějící kredit jednoho poskytovatele nezastaví celé čelo pořadí
-    const interleave = (list) => {
-      const byProv = new Map();
-      for (const m of list) { if (!byProv.has(m.provider)) byProv.set(m.provider, []); byProv.get(m.provider).push(m); }
-      const queues = [...byProv.values()]; const out = [];
-      while (queues.some((q) => q.length)) for (const q of queues) if (q.length) out.push(q.shift());
+    // prokládání podle poskytovatele i unikátního modelu uvnitř srovnatelných kvalitativních pásem:
+    // v čele se nejprve vystřídají různé špičkové modely od různých poskytovatelů, až pak další kopie téhož modelu;
+    // slabší model jiného poskytovatele (120B, 8B, nano) nikdy nepředskočí silnější vlajkový model o třídu výš.
+    const interleave = (list, bandOf = null) => {
+      if (!bandOf) {
+        const primary = [], mirrors = [], seenSlug = new Set();
+        for (const m of list) {
+          const slug = tiers.canonicalModel(m).slug || m.id;
+          if (!seenSlug.has(slug)) { seenSlug.add(slug); primary.push(m); }
+          else mirrors.push(m);
+        }
+        const spread = (arr) => {
+          const byProv = new Map();
+          for (const m of arr) { if (!byProv.has(m.provider)) byProv.set(m.provider, []); byProv.get(m.provider).push(m); }
+          const queues = [...byProv.values()]; const out = [];
+          while (queues.some((q) => q.length)) for (const q of queues) if (q.length) out.push(q.shift());
+          return out;
+        };
+        return [...spread(primary), ...spread(mirrors)];
+      }
+      const bands = new Map();
+      for (const m of list) { const b = bandOf(m); if (!bands.has(b)) bands.set(b, []); bands.get(b).push(m); }
+      const out = [];
+      for (const group of bands.values()) out.push(...interleave(group));
       return out;
     };
-    // 1) změřené na skutečné úloze (PROVEN v providers.js), 2) preferované rodiny, 3) zbytek podle skóre.
-    // 22. 11. 2026 (docs/research/2026-11-22-claude-e2e): s preferFamilies [kimi, deepseek-v4, glm] bylo prvních 10
-    // modelů tieru Max Kimi/DeepSeek z HuggingFace (402 bez kreditu) a NVIDIA Kimi (bez odpovědi do 45 s) → závod
-    // zkoušel jen nefunkční modely a krok trval 320 s místo 100 s. Preference rodin zůstává, ale až za změřenými.
-    // 4) úplně na konec poskytovatelé, kteří na free účtu kroky agenta neutáhnou (TAIL_PROVIDERS): jako záloha zůstávají.
+    // Jednotné řazení podle Arena.ai Elo (scoreModel už zahrnuje +15 Elo za PROVEN a -12 za slabé výsledky).
+    // Preferované rodiny (preferFamilies) dávají zdravým modelům jemný posun (+18 / +16 / +1 Elo) v rámci srovnatelné třídy,
+    // ale nikdy nepostaví slabý/starší model před podstatně vyšší Elo (např. Gemini 4 nebo GLM 5.4).
+    const isWeak = (m) => typeof PROVEN.weak === 'function' && PROVEN.weak(m.id);
+    const prefBoost = (m) => {
+      if (isWeak(m)) return 0;
+      const r = this.familyRank(m);
+      return r < 0 ? 0 : r === 0 ? 18 : r === 1 ? 16 : Math.max(0.5, 1 - (r - 2) * 0.25);
+    };
+    const rankScore = (m) => scoreModel(m) + prefBoost(m);
     const left = usable.filter((m) => !fav.includes(m.key));
-    const tail = left.filter((m) => TAIL_PROVIDERS.has(m.provider)).sort((a, b) => scoreModel(b) - scoreModel(a));
+    const tail = left.filter((m) => TAIL_PROVIDERS.has(m.provider)).sort((a, b) => rankScore(b) - rankScore(a));
+    // Další kopie téhož modelu u jiných poskytovatelů dostanou rozestup (-14 Elo za každou další kopii),
+    // takže čelo tieru nezaplní 4× týž model, ale záložní poskytovatelé zůstanou blízko nahoře.
+    const spreadCopies = (list) => {
+      const sorted = list.slice().sort((a, b) => rankScore(b) - rankScore(a) || PROVEN.rank(a.id) - PROVEN.rank(b.id));
+      const seen = new Map();
+      const eff = new Map();
+      for (const m of sorted) {
+        const slug = tiers.canonicalModel(m).slug || m.id;
+        const idx = seen.get(slug) || 0;
+        seen.set(slug, idx + 1);
+        eff.set(m, rankScore(m) - idx * 14);
+      }
+      sorted.sort((a, b) => eff.get(b) - eff.get(a) || PROVEN.rank(a.id) - PROVEN.rank(b.id));
+      return interleave(sorted, (m) => Math.floor(eff.get(m) / 16));
+    };
     const main = left.filter((m) => !tail.includes(m));
-    const proven = main.filter((m) => PROVEN.test(m.id))
-      .sort((a, b) => PROVEN.rank(a.id) - PROVEN.rank(b.id) || scoreModel(b) - scoreModel(a)); // pořadí z měření (src/evidence.js)
-    const pref = main.filter((m) => !proven.includes(m) && this.familyRank(m) >= 0)
-      .sort((a, b) => this.familyRank(a) - this.familyRank(b) || scoreModel(b) - scoreModel(a));
-    const rest = main.filter((m) => !proven.includes(m) && !pref.includes(m)).sort((a, b) => scoreModel(b) - scoreModel(a));
-    const ranked = [...interleave(proven), ...interleave(pref), ...interleave(rest), ...interleave(tail)];
+    const ranked = [
+      ...spreadCopies(main),
+      ...spreadCopies(tail),
+    ];
     // Give one ready tool model a slot in the first race. Never override favorites.
     if (!unfiltered && !favs.some(m => m.provider === 'freellmapi')) {
-      const i = ranked.findIndex(m => m.provider === 'freellmapi' && m.tools === true);
+      const i = ranked.findIndex((m) => tiers.gatewayFits(m, ranked[0]));
       if (i > 0) ranked.unshift(...ranked.splice(i, 1));
     }
     return [...favs, ...ranked];
