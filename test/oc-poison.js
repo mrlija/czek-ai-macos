@@ -15,10 +15,21 @@ const kill = (c) => { try { if (process.platform === 'win32') cp.execFileSync('t
   // 1) bez ochrany: hledá se okamžik, kdy zrušení server pokazí
   let broken = null; for (const ms of [60, 40, 90, 25, 120, 70, 50]) {
     const port = await free(), c = cp.spawn(findOpencode(), ['serve', '--port', String(port), '--hostname', '127.0.0.1'], { cwd: x('domov'), env: serveEnv(), windowsHide: true, stdio: 'ignore' });
-    for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false)); i++) await wait(100);
-    await poke(port, ms); await wait(400); if (await serverStatus(port) === 499) { broken = { port, c, ms }; break; } kill(c);
+    try {
+      // Načtení webového rozhraní může viset. Potřebujeme jen připravené API před prvním čtením konfigurace.
+      const deadline = Date.now() + 15000;
+      while (true) {
+        const health = await fetch(`http://127.0.0.1:${port}/global/health`, { signal: AbortSignal.timeout(1000) })
+          .then(r => r.json()).catch(() => null);
+        if (health?.healthy) break;
+        assert.ok(c.exitCode === null && Date.now() < deadline, 'OpenCode se nepřipravil do 15 s');
+        await wait(100);
+      }
+      await poke(port, ms); await wait(400);
+      if (await serverStatus(port) === 499) { broken = { port, c, ms }; break; }
+    } finally { if (!broken) kill(c); }
   }
-  if (!broken) { console.log('oc-poison: chyba OpenCode se nepodařila vyvolat (rychlý počítač, nebo ji nová verze opravila)'); process.exit(0); }
+  if (!broken) { console.log('oc-poison SKIP: chybu 499 se nepodařilo vyvolat'); return; }
   console.log(`zrušený první dotaz po ${broken.ms} ms → server vrací 499 na všechno`);
   try {
     const s = new OpencodeServer(); s.port = broken.port; assert.strictEqual(await s.busy(), false, '499 není pracující agent'); s.port = null;
