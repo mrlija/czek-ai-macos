@@ -3,7 +3,7 @@
 // v horní liště, pravý panel o polovinu užší).
 // Vlevo: Nový chat, přidání projektu a jeden seznam, kde projekty a chaty patří k sobě (projekt, pod ním jeho
 // chaty); hledání je v horní liště a nastavení u profilu. Panel je 260 px, sahá pod lištu a šířka se při otevření
-// i zavření plynule mění. Vpravo: poloviční
+// i zavření mění hned, bez animace. Vpravo: poloviční
 // šířka s vlastním tažením – OpenCode mu rezervuje aspoň 480 px (800 px při srovnání vedle sebe), proto se
 // šířka nenastavuje přes něj.
 // chatsScript() vkládá main.js do stránky (executeJavaScript), CHATS_CSS je součást LOOK_CSS v ocLook.js.
@@ -650,12 +650,15 @@ function page(T) {
   const NAV_W = 260;
   const sidebarClosed = (nav) => !!nav.querySelector('[data-component="sidebar-rail"]')?.nextElementSibling?.hasAttribute('inert');
 
-  // šířka otevřeného panelu pro hlavičku: nad panelem má jeho tón (ocLook.js), takže panel sahá až nahoru
+  // šířka otevřeného panelu pro odsazení hlavního sloupce (--main-left)
   function navWidth() {
     const nav = document.querySelector('[data-component="sidebar-nav-desktop"]');
-    const w = `${nav ? Math.round(nav.getBoundingClientRect().width) : 0}px`;
+    const rect = nav?.getBoundingClientRect();
+    const w = `${rect ? Math.round(rect.width) : 0}px`;
+    const edge = `${rect?.right ?? 0}px`;
     const root = document.documentElement;
     if (root.style.getPropertyValue('--czek-nav-w') !== w) root.style.setProperty('--czek-nav-w', w);
+    if (root.style.getPropertyValue('--czek-divider-x') !== edge) root.style.setProperty('--czek-divider-x', edge);
   }
 
   function syncSidebar(nav) {
@@ -681,14 +684,6 @@ function page(T) {
     if (!nav.czekWatch) {
       nav.czekWatch = new MutationObserver(() => syncSidebar(nav));
       nav.czekWatch.observe(nav, { attributes: true, subtree: true, attributeFilter: ['inert'] });
-    }
-    if (!nav.czekAnim) {
-      nav.czekAnim = true;
-      nav.addEventListener('transitionend', (e) => {
-        if (e.target !== nav || e.propertyName !== 'width') return;
-        if (sidebarClosed(nav)) nav.removeAttribute('data-czek-open');
-        navWidth();
-      });
     }
   }
 
@@ -949,15 +944,35 @@ form[data-dock-surface="shell"] + [data-dock-surface="tray"][data-dock-attach="t
 form[data-dock-surface="shell"] + [data-dock-surface="tray"][data-dock-attach="top"] > div { padding: 2px 0 !important; align-items: center; }
 form[data-dock-surface="shell"] + [data-dock-surface="tray"][data-dock-attach="top"] button, form[data-dock-surface="shell"] + [data-dock-surface="tray"][data-dock-attach="top"] [data-component="select"] { pointer-events: auto; }
 
-/* panel sahá nahoru pod lištu; šířka 260 px, zavření stáhne šířku, text se neořezává po znacích */
+/* panel sahá nahoru pod lištu; šířka 260 px, zavření stáhne šířku hned, bez animace, text se neořezává po znacích */
 nav[data-component="sidebar-nav-desktop"] {
   top: -40px !important;
   height: calc(100% + 40px) !important;
   overflow: hidden !important;
-  transition: width 180ms ease;
+  transition: none !important;
+  animation: none !important;
+}
+nav[data-component="sidebar-nav-desktop"][data-czek-open] { box-shadow: inset -1px 0 0 var(--v2-border-border-base) !important; }
+nav[data-component="sidebar-nav-desktop"] *, nav[data-component="sidebar-nav-mobile"], nav[data-component="sidebar-nav-mobile"] *,
+[data-component="sidebar-rail"], [data-component="sidebar-rail"] *, #review-panel, #review-panel * {
+  transition: none !important;
+  animation: none !important;
+}
+html[data-czek-sidebar-open]::after {
+  position: fixed;
+  z-index: 50;
+  inset: 0 auto 0 var(--czek-divider-x, var(--czek-nav-w, 0px));
+  width: 1px;
+  background: var(--v2-border-border-base);
+  content: '';
+  pointer-events: none;
 }
 header { z-index: 40 !important; }
-div[style*="--main-left"] { --main-left: var(--czek-nav-w, 0px) !important; }
+div[style*="--main-left"] {
+  --main-left: var(--czek-nav-w, 0px) !important;
+  transition: none !important;
+  animation: none !important;
+}
 header .ml-14 { margin-left: 0 !important; }
 header button[aria-label="Hledat soubory"],
 header button[aria-label="Search files"],

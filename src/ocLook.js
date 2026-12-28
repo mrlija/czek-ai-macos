@@ -333,13 +333,13 @@ body { font-family: var(--font-family-sans) !important; }
 /* rohy: 6 px ovládání, 10 px plochy */
 :root { --radius-sm: 4px; --radius-md: 6px; --radius-lg: 6px; --radius-xl: 10px; --radius-2xl: 10px; --radius-3xl: 10px; }
 
-/* okno: hlavička patří k tomu, co je pod ní – nad panelem chatů má jeho tón, nad konverzací tón konverzace */
+/* okno: hlavička má vždy tón levého panelu, i když se panel zavře */
 body, body > div.bg-v2-background-bg-deep { background: var(--v2-background-bg-deep) !important; }
 body > div > div.bg-background-base { background: var(--background-base) !important; }
 /* úzké okno (nebo zvětšení Windows 150 %): hledání se jinak dotýká tlačítka Prohlížeč */
 body > div > div.bg-background-base > header > div.grid { column-gap: 12px; }
 body > div > div.bg-background-base > header > div.grid button:has([data-component="keybind"]) { display: none !important; }
-body > div > div.bg-background-base > header { background: linear-gradient(90deg, var(--v2-background-bg-deep) var(--czek-nav-w, 0px), var(--background-base) var(--czek-nav-w, 0px)) !important; }
+body > div > div.bg-background-base > header { background: var(--v2-background-bg-deep) !important; }
 nav[data-component="sidebar-nav-desktop"], nav[data-component="sidebar-nav-desktop"] .bg-background-base,
 [data-component="sidebar-rail"] { background: var(--v2-background-bg-deep) !important; }
 nav[data-component="sidebar-nav-desktop"] .border-border-weaker-base { border-color: transparent !important; }

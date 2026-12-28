@@ -103,6 +103,34 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
     assert.strictEqual(openBar.title, 'projekt', 'v liště je složka projektu: ' + JSON.stringify(openBar));
     assert.deepStrictEqual(openBar.searchMenu, { label: 'Hledat', visible: true }, 'hledání je viditelné jako ikona v horní liště');
     assert.ok(openBar.searchHidden && openBar.back && openBar.navW > 200 && openBar.navW < 300 && openBar.navTop <= 1, 'lišta a užší panel: ' + JSON.stringify(openBar));
+    const sidebarStyle = await ev(`(() => {
+      const nav = document.querySelector('[data-component="sidebar-nav-desktop"]');
+      const layout = document.querySelector('div[style*="--main-left"]');
+      const divider = getComputedStyle(document.documentElement, '::after');
+      const rect = nav.getBoundingClientRect();
+      const motion = (node) => {
+        const style = getComputedStyle(node);
+        return { transition: style.transitionDuration, animation: style.animationName };
+      };
+      return {
+        open: document.documentElement.hasAttribute('data-czek-sidebar-open'),
+        divider: { position: divider.position, left: divider.left, top: divider.top, bottom: divider.bottom, width: divider.width },
+        navRight: rect.right,
+        navMotion: motion(nav),
+        layoutMotion: layout && motion(layout),
+      };
+    })()`);
+    assert.strictEqual(sidebarStyle.open, true, 'oddělovač se zobrazuje jen s otevřeným panelem');
+    assert.deepStrictEqual(sidebarStyle.divider, {
+      position: 'fixed', left: `${sidebarStyle.navRight}px`, top: '0px', bottom: '0px', width: '1px',
+    }, 'oddělovač mezi panelem a chatem vede přes celou výšku okna');
+    assert.deepStrictEqual(sidebarStyle.navMotion, { transition: '0s', animation: 'none' }, 'postranní panel se neanimuje');
+    assert.deepStrictEqual(sidebarStyle.layoutMotion, { transition: '0s', animation: 'none' }, 'rozložení chatu se při otevření panelu neanimuje');
+    await ev(TOGGLE);
+    await until(`!(${OPEN})`, 'zavřený levý panel', 20);
+    assert.strictEqual(await ev(`getComputedStyle(document.documentElement, '::after').content`), 'none', 'oddělovač se při zavření panelu skryje');
+    await ev(TOGGLE);
+    await until(OPEN, 'znovu otevřený levý panel', 20);
     const searchAction = await ev(`(() => {
       const native = document.querySelector('header button:has([data-component="keybind"])');
       const icon = document.querySelector('[data-czek-search-menu]');
