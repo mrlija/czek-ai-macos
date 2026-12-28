@@ -6,7 +6,7 @@ function deferred(){let resolve;const promise=new Promise(ok=>{resolve=ok});retu
 function fixture(){
  const location={pathname:'/A/session/x'},directory=()=>location.pathname.split('/')[1]||'';
  const calls=[],signals=[],statuses=[],body=()=>statuses.shift()??{ok:true,json:async()=>({})};
- const document={activeElement:null}; const timers=new Map();let now=0,timerId=0;
+ const document={activeElement:null,querySelectorAll:()=>[]}; const timers=new Map();let now=0,timerId=0;
  const el=(tag,attrs,...children)=>({attrs,children,append(...x){for(const n of x)n.parentElement=this;children.push(...x);},
   remove(){this.parentElement.children.splice(this.parentElement.children.indexOf(this),1);},
   setAttribute(k,v){this.attrs[k]=v;},addEventListener(){}});
@@ -14,8 +14,9 @@ function fixture(){
  const add={setAttribute(){},querySelector:()=>({})};
  const root={querySelector:q=>q==='[data-czek-list]'?list:add,querySelectorAll:()=>[]};
  const row=id=>({id,title:id,directory:id.slice(-1),time:{updated:Date.now()}});
- const c={location,AbortController,performance:{now:()=>now},setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:now+ms});return timerId;},clearTimeout:id=>timers.delete(id),localStorage:{getItem:()=>null,setItem(){}},document,menuButton:null,T:{folders:'Folders',openFolder:'Open folder',showMore:'More',showLess:'Less',now:'now',month:'mo',newChat:'New chat'},el,tx:s=>s,folder:s=>s,b64:s=>s,root,
-  here:()=>({dir:directory(),id:location.pathname.split('/')[3]||''}),tick:()=>c.fillActual(root),fetch:async(url,options)=>{
+ const c={location,AbortController,performance:{now:()=>now},setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:now+ms});return timerId;},clearTimeout:id=>timers.delete(id),localStorage:{getItem:()=>null,setItem(){}},document,menuButton:null,T:{projects:'Projects',openFolder:'Open folder',showMore:'More',showLess:'Less',now:'now',month:'mo',newChat:'New chat'},el,tx:s=>s,folder:s=>s,b64:s=>s,sameDir:(a,b)=>a===b,root,
+  here:()=>({dir:directory(),id:location.pathname.split('/')[3]||''}),tick:()=>c.fillActual(root),
+  window:{__ZDARMA__:{projectFolders:async()=>({ok:true,value:{added:[],hidden:[]}})}},fetch:async(url,options)=>{
    calls.push(url);signals.push(options?.signal);
    if(url.startsWith('/experimental/session'))return {ok:true,json:async()=>[row('chat-A'),row('chat-B')]};
    if(url.startsWith('/project'))return {ok:true,json:async()=>[]};

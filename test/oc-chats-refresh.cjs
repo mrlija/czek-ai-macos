@@ -15,20 +15,25 @@ function fixture(){
  const root={querySelector:q=>q==='[data-czek-list]'?list:add,querySelectorAll:()=>[]};
  const chat={id:'one',title:'One',directory:'project',time:{updated:Date.now()}};
  const chatMenu=el('menu',{},el('menuitem'));
- const c={here:()=>({id:'one',dir:'project'}),document,known:true,el,b64:s=>s,folder:s=>s,tx:s=>s,sameDir:(a,b)=>a===b,T:{folders:'Folders',openFolder:'Open folder',showMore:'More',showLess:'Less',now:'now',month:'mo'},chats:[chat],projects:[],manualProjects:[],hiddenProjects:[],openFolders:{},moreIn:{},isRootDir:()=>false,ago:()=>'1m',localStorage:{setItem(){}},location:{assign(){}},window:{},isBusy:()=>busy,chatMenu,get menuButton(){return menuButton},closeChatMenu(){menuOpen=false;menuButton=null;if(chatMenu.contains(active))active=null}};
+ const c={here:()=>({id:'one',dir:'project'}),document,known:true,el,b64:s=>s,folder:s=>s,tx:s=>s,sameDir:(a,b)=>a===b,T:{projects:'Projects',openFolder:'Open folder',showMore:'More',showLess:'Less',now:'now',month:'mo'},chats:[chat],projects:[],manualProjects:[],hiddenProjects:[],openFolders:{},moreIn:{},isRootDir:()=>false,ago:()=>'1m',localStorage:{setItem(){}},location:{assign(){}},window:{},isBusy:()=>busy,chatMenu,get menuButton(){return menuButton},closeChatMenu(){menuOpen=false;menuButton=null;if(chatMenu.contains(active))active=null}};
  vm.runInNewContext(src.slice(start,end)+';globalThis.testFill=fill;',c);
  const refresh=()=>c.testFill(root);refresh();
  const findRow=(nodes)=>{for(const n of nodes||[]){if(n?.attrs?.['data-czek-chat-row']==='')return n;const hit=findRow(n?.children);if(hit)return hit;}};
  const row=()=>findRow(list.children);
- return {refresh,row,chat,add,busy:v=>{busy=v},remove:()=>{c.chats=[]},get active(){return active},get menuOpen(){return menuOpen},openMenu(){menuOpen=true;menuButton=row().children[1];chatMenu.children[0].focus()},list};
+ return {refresh,row,chat,add,busy:v=>{busy=v},remove:()=>{c.chats=[]},get active(){return active},get menuOpen(){return menuOpen},openMenu(){menuOpen=true;menuButton=row().children[0];chatMenu.children[0].focus()},list};
 }
 test('keep keyboard focus on the same chat link across sidebar refresh',()=>{
  const x=fixture();x.row().children[0].focus();x.chat.title='Renamed';x.refresh();
  assert.equal(x.active,x.row().children[0]);assert.equal(x.list.scrollTop,39);
 });
-test('close the stale menu and focus the replacement options button',()=>{
+test('chat rows have no options button and keep their menu trigger on the link',()=>{
+ const x=fixture();
+ assert.equal(x.row().children.length,1);
+ assert.equal(x.row().children[0].attrs['aria-haspopup'],'menu');
+});
+test('close the stale menu and focus the replacement chat link',()=>{
  const x=fixture();x.openMenu();x.chat.title='Renamed';x.refresh();
- assert.equal(x.menuOpen,false);assert.equal(x.active,x.row().children[1]);
+ assert.equal(x.menuOpen,false);assert.equal(x.active,x.row().children[0]);
 });
 
 test('a newer time of a working chat keeps the row and its open menu',()=>{
@@ -37,7 +42,7 @@ test('a newer time of a working chat keeps the row and its open menu',()=>{
 });
 
 test('if the focused chat no longer exists, focus returns to New Chat',()=>{
- const x=fixture();x.row().children[1].focus();x.remove();x.refresh();
+ const x=fixture();x.row().children[0].focus();x.remove();x.refresh();
  assert.equal(x.active,x.add);
 });
 

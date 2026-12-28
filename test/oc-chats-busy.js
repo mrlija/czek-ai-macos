@@ -30,7 +30,7 @@ const sidebarBits = {
 const fill = vm.runInNewContext(source.slice(start, end) + '\nfill;', {
   here: () => ({ dir: '/project', id: 'abc' }),
   document: { activeElement: null }, menuButton: null, tx: s => s, chats: [{ id: 'abc', directory: '/project', title: 'Chat', time: { updated: Date.now() } }],
-  busy, busyDir: '/project', busyUntil: 15_000, performance: { now: () => 0 }, T: { folders: 'Folders', openFolder: 'Open folder', showMore: 'More', showLess: 'Less' }, el, folder: s => s, b64: s => Buffer.from(s).toString('base64url'),
+  busy, busyDir: '/project', busyUntil: 15_000, performance: { now: () => 0 }, T: { projects: 'Projects', openFolder: 'Open folder', showMore: 'More', showLess: 'Less' }, el, folder: s => s, b64: s => Buffer.from(s).toString('base64url'),
   ...sidebarBits,
 });
 const hasBadge = node => Boolean(node?.attrs && Object.hasOwn(node.attrs, 'data-czek-busy')) || Boolean(node?.children?.some(hasBadge));
@@ -63,7 +63,7 @@ function calendarGroups(now, datedChats) {
       id, title: id, directory: '/project', time: { updated: Date.parse(instant) },
     })),
     busy: {}, busyDir: '/project', busyUntil: 15_000, performance: { now: () => 0 },
-    T: { folders: 'Folders', openFolder: 'Open folder', showMore: 'More', showLess: 'Less', now: 'now', month: 'mo' },
+    T: { projects: 'Projects', openFolder: 'Open folder', showMore: 'More', showLess: 'Less', now: 'now', month: 'mo' },
     el, folder: s => s, b64: s => Buffer.from(s).toString('base64url'),
     projects: [], manualProjects: [], hiddenProjects: [], sameDir: (a, b) => a === b,
     openFolders: { '/project': true }, moreIn: {}, isRootDir: () => false, known: true,

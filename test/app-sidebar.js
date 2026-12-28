@@ -31,8 +31,17 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
   try {
     await until('!!window.__czekOpenSettings && !!document.querySelector("[data-czek-profile]")', 'okno OpenCode', 360);
     const heading = await ev('document.querySelector("[data-czek-list] h3")?.textContent');
-    assert.strictEqual(heading, 'Složky', 'složky a chaty v jednom seznamu');
+    assert.strictEqual(heading, 'Projekty', 'projekty a chaty v jednom seznamu');
     assert.strictEqual(await ev('!!document.querySelector("[data-czek-add-folder]")'), true, 'tlačítko pro přidání projektu');
+    assert.strictEqual(await ev('document.querySelector("[data-czek-add-folder] span")?.textContent'), 'Přidat projekt', 'tlačítko používá název projektu');
+    assert.strictEqual(await ev('!!document.querySelector("[data-czek-search]")'), false, 'hledání není tlačítkem v postranním panelu');
+    assert.strictEqual(await ev('!!document.querySelector("[data-czek-nav-settings]")'), false, 'nastavení není tlačítkem v postranním panelu');
+    const gear = await ev(`(() => {
+      const button = document.querySelector('[data-czek-settings-gear]');
+      return button && { label: button.getAttribute('aria-label'), visible: getComputedStyle(button).display !== 'none', icon: !!button.querySelector('svg') };
+    })()`);
+    assert.deepStrictEqual(gear, { label: 'Nastavení', visible: true, icon: true }, 'ozubené kolečko nastavení je vždy zobrazené u profilu');
+    assert.strictEqual(await ev('!!document.querySelector("[data-czek-context]")'), false, 'ikona kontextu není vedle profilu');
     assert.strictEqual(await ev('!!document.querySelector("[data-czek-tabs]")'), false, 'bez přepínače Složky | Chaty');
     assert.strictEqual(await ev('!!document.querySelector("[data-czek-open-folder]")'), false, 'bez tlačítka Otevřít složku');
     assert.strictEqual(await ev('getComputedStyle(document.querySelector("[data-czek-foot]")).borderTopWidth'), '0px', 'bez čáry nad profilem');
@@ -43,7 +52,7 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
     if (picture) await until('!!document.querySelector("[data-czek-profile] img")', 'fotka účtu');
     console.log('profil:', user, 'fotka:', !!picture);
 
-    await ev('window.__czekOpenSettings("general")');
+    await ev('document.querySelector("[data-czek-settings-gear]").click()');
     await until('!!document.querySelector("[data-profile-name]")', 'pole pro jméno');
     await ev('(() => { const i = document.querySelector("[data-profile-name]"); i.value = "Testovací Jméno"; i.nextElementSibling.click(); })()');
     await until('document.querySelector("[data-czek-profile] span").textContent === "Testovací Jméno"', 'vlastní jméno');
@@ -76,12 +85,14 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
     const BAR = `(() => {
       const title = document.querySelector('[data-czek-bar-title]');
       const search = document.querySelector('header button:has([data-component="keybind"])');
+      const searchMenu = document.querySelector('[data-czek-search-menu]');
       const neu = [...document.querySelectorAll('header button')].find((b) => /nová relace|new session/i.test(b.getAttribute('aria-label') || ''));
       const back = document.querySelector('[data-czek-back]');
       const nav = document.querySelector('[data-component="sidebar-nav-desktop"]');
       return {
         title: title?.textContent || '',
         searchHidden: !search || getComputedStyle(search).display === 'none',
+        searchMenu: searchMenu && { label: searchMenu.getAttribute('aria-label'), visible: getComputedStyle(searchMenu).display !== 'none' },
         newHidden: !neu || getComputedStyle(neu).display === 'none',
         back: !!back,
         navW: nav ? Math.round(nav.getBoundingClientRect().width) : 0,
@@ -90,7 +101,18 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
     })()`;
     const openBar = await ev(BAR);
     assert.strictEqual(openBar.title, 'projekt', 'v liště je složka projektu: ' + JSON.stringify(openBar));
+    assert.deepStrictEqual(openBar.searchMenu, { label: 'Hledat', visible: true }, 'hledání je viditelné jako ikona v horní liště');
     assert.ok(openBar.searchHidden && openBar.back && openBar.navW > 200 && openBar.navW < 300 && openBar.navTop <= 1, 'lišta a užší panel: ' + JSON.stringify(openBar));
+    const searchAction = await ev(`(() => {
+      const native = document.querySelector('header button:has([data-component="keybind"])');
+      const icon = document.querySelector('[data-czek-search-menu]');
+      if (!native || !icon) return false;
+      let opened = false;
+      native.addEventListener('click', event => { opened = true; event.stopImmediatePropagation(); }, { capture: true, once: true });
+      icon.click();
+      return opened;
+    })()`);
+    assert.strictEqual(searchAction, true, 'ikona Hledat v liště spustí původní hledání');
 
     const saved = await ev(`window.__ZDARMA__.projectFolders('add', { directory: ${JSON.stringify(emptyProject)} })`);
     assert.ok(saved?.ok, 'přidání prázdného projektu přes hlavní proces');
@@ -185,33 +207,64 @@ const until = async (js, label, tries = 60) => { for (let i = 0; i < tries; i++)
     await cdp.shot(CDP, OC, path.join(shots, 'sidebar-hover.png')).catch(() => {});
     await ev(`(() => {
       const group = ${header};
-      if (!group?.querySelector('[data-czek-chat-options]')) group?.querySelector('[data-czek-folder]')?.click();
+      if (!group?.querySelector('[data-czek-chat-row]')) group?.querySelector('[data-czek-folder]')?.click();
     })()`);
-    await until(`${header}?.querySelector('[data-czek-chat-options]')`, 'chat v projektu pro kontrolu zarovnání');
-    const iconAlignment = await ev(`(() => {
+    await until(`${header}?.querySelector('[data-czek-chat-row] a')`, 'chat v projektu');
+    const chatRow = await ev(`(() => {
       const group = ${header};
-      const plus = group?.querySelector('[data-czek-project-new]')?.getBoundingClientRect();
-      const dots = group?.querySelector('[data-czek-chat-options]')?.getBoundingClientRect();
-      return plus && dots ? Math.abs((plus.left + plus.width / 2) - (dots.left + dots.width / 2)) : null;
-    })()`);
-    assert.ok(iconAlignment <= 1, `plus a tři tečky jsou ve stejné svislé ose (odchylka ${iconAlignment}px)`);
-    const dotsPoint = await ev(`(() => {
-      const button = ${header}?.querySelector('[data-czek-chat-options]');
-      const r = button?.getBoundingClientRect();
-      return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })()`);
-    assert.ok(dotsPoint, 'tlačítko se třemi tečkami je viditelné');
-    await cdp.call(page, 'Input.dispatchMouseEvent', { ...dotsPoint, type: 'mouseMoved' });
-    await wait(100);
-    const iconsVisible = await ev(`(() => {
-      const group = ${header};
+      const folder = group?.querySelector('[data-czek-folder-head]');
+      const row = group?.querySelector('[data-czek-chat-row]');
+      const link = row?.querySelector('a');
+      const folderHeight = folder?.getBoundingClientRect().height;
+      const chatGap = row?.getBoundingClientRect().top - folder?.getBoundingClientRect().bottom;
       return {
-        plus: getComputedStyle(group?.querySelector('[data-czek-project-new]')).opacity,
-        dots: getComputedStyle(group?.querySelector('[data-czek-chat-options]')).opacity,
+        newChatHeight: document.querySelector('[data-czek-new]')?.getBoundingClientRect().height,
+        addProjectHeight: document.querySelector('[data-czek-add-folder]')?.getBoundingClientRect().height,
+        rowHeight: row?.getBoundingClientRect().height,
+        folderHeight,
+        chatGap,
+        hasOptions: !!row?.querySelector('[data-czek-chat-options]'),
+        timestampVisibility: link && getComputedStyle(link.querySelector('small')).visibility,
       };
     })()`);
-    assert.deepStrictEqual(iconsVisible, { plus: '1', dots: '1' }, 'při najetí na chat jsou vidět oba zarovnané ovládací prvky');
-    await cdp.shot(CDP, OC, path.join(shots, 'sidebar-icons-aligned.png')).catch(() => {});
+    assert.strictEqual(chatRow.folderHeight, chatRow.newChatHeight, 'řádek projektu odpovídá výšce tlačítka Nový chat');
+    assert.strictEqual(chatRow.folderHeight, chatRow.addProjectHeight, 'řádek projektu odpovídá výšce tlačítka Přidat projekt');
+    assert.strictEqual(chatRow.rowHeight, chatRow.folderHeight, 'chat pod projektem má stejnou výšku jako řádek projektu');
+    assert.strictEqual(chatRow.chatGap, 4, 'mezi řádkem projektu a chatem jsou 4 px');
+    assert.strictEqual(chatRow.hasOptions, false, 'chat vedle sebe nemá tlačítko se třemi tečkami');
+    assert.strictEqual(chatRow.timestampVisibility, 'visible', 'čas chatu je vidět i před najetím');
+    const chatPoint = await ev(`(() => {
+      const row = ${header}?.querySelector('[data-czek-chat-row]');
+      const r = row?.getBoundingClientRect();
+      return r && { x: r.left + 20, y: r.top + r.height / 2 };
+    })()`);
+    assert.ok(chatPoint, 'řádek chatu je viditelný');
+    await cdp.call(page, 'Input.dispatchMouseEvent', { ...chatPoint, type: 'mouseMoved' });
+    await wait(100);
+    const hoverTimestamp = await ev(`(() => {
+      const group = ${header};
+      const time = group?.querySelector('[data-czek-chat-row] a small');
+      return time && { visibility: getComputedStyle(time).visibility, text: time.textContent };
+    })()`);
+    assert.strictEqual(hoverTimestamp?.visibility, 'visible', 'čas zůstane vidět při najetí na chat');
+    assert.ok(hoverTimestamp.text, 'chat zobrazuje čas aktualizace');
+    const contextMenuProbe = await ev(`(() => {
+      const row = ${header}?.querySelector('[data-czek-chat-row]');
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 240, clientY: 260 });
+      row?.dispatchEvent(event);
+      return { prevented: event.defaultPrevented, items: document.querySelectorAll('[data-czek-chat-menu] button').length };
+    })()`);
+    assert.deepStrictEqual(contextMenuProbe, { prevented: true, items: 4 }, 'pravé kliknutí zachová nabídku akcí chatu');
+    await ev('document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
+    const keyboardMenuProbe = await ev(`(() => {
+      const link = ${header}?.querySelector('[data-czek-chat-row] a');
+      const event = new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true });
+      link?.dispatchEvent(event);
+      return { prevented: event.defaultPrevented, visible: !document.querySelector('[data-czek-chat-menu]').hidden };
+    })()`);
+    assert.deepStrictEqual(keyboardMenuProbe, { prevented: true, visible: true }, 'nabídka akcí jde otevřít klávesou kontextového menu');
+    await ev('document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
+    await cdp.shot(CDP, OC, path.join(shots, 'sidebar-chat-hover.png')).catch(() => {});
     const plusPoint = await ev(`(() => {
       const button = ${header}?.querySelector('[data-czek-project-new]');
       const r = button?.getBoundingClientRect();

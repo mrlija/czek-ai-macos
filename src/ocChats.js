@@ -1,34 +1,35 @@
 'use strict';
 // Panely okna OpenCode jako v Claude (uživatel 10. 12. 2026: „nechci na straně sessions, ale rovnou chats“, hledání
-// nad levý panel, pravý panel o polovinu užší).
-// Vlevo: Nový chat, hledání, nastavení a jeden seznam, kde složky a chaty patří k sobě (složka, pod ní její
-// chaty). Panel je 260 px, sahá pod lištu a šířka se při otevření i zavření plynule mění. Vpravo: poloviční
+// v horní liště, pravý panel o polovinu užší).
+// Vlevo: Nový chat, přidání projektu a jeden seznam, kde projekty a chaty patří k sobě (projekt, pod ním jeho
+// chaty); hledání je v horní liště a nastavení u profilu. Panel je 260 px, sahá pod lištu a šířka se při otevření
+// i zavření plynule mění. Vpravo: poloviční
 // šířka s vlastním tažením – OpenCode mu rezervuje aspoň 480 px (800 px při srovnání vedle sebe), proto se
 // šířka nenastavuje přes něj.
 // chatsScript() vkládá main.js do stránky (executeJavaScript), CHATS_CSS je součást LOOK_CSS v ocLook.js.
 
 const TEXT = {
   cs: {
-    search: 'Hledat', newChat: 'Nový chat', addFolder: 'Přidat složku', newAgentIn: 'Nový agent v',
+    search: 'Hledat', newChat: 'Nový chat', addProject: 'Přidat projekt', newAgentIn: 'Nový agent v',
     removeFromSidebar: 'Odebrat z postranního panelu', projectAdded: 'Projekt přidán.',
     projectRemoved: 'Projekt odebrán z postranního panelu.',
     projectError: 'Projekt se nepodařilo upravit.', invalidProject: 'Vyber platnou složku projektu.',
     missingProject: 'Složka projektu už neexistuje.', symlinkProject: 'Složku projektu nelze použít přes symbolický odkaz.',
     protectedProject: 'Tuto složku nelze použít jako projekt.',
-    chats: 'Chaty', folders: 'Složky', showMore: 'Více', showLess: 'Méně', empty: 'Zatím žádné chaty',
+    chats: 'Chaty', projects: 'Projekty', showMore: 'Více', showLess: 'Méně', empty: 'Zatím žádné chaty',
     loading: 'Načítám chaty…', settings: 'Nastavení', help: 'Pomoc', profile: 'Profil',
     more: 'Zobrazit všechno', less: 'Skrýt podrobnosti', running: 'pracuje',
     resize: 'Tažením změníš šířku, dvojklik vrátí výchozí', now: 'teď', month: 'měs',
     back: 'Zpět', forward: 'Vpřed',
   },
   en: {
-    search: 'Search', newChat: 'New chat', addFolder: 'Add folder', newAgentIn: 'New Agent in',
+    search: 'Search', newChat: 'New chat', addProject: 'Add project', newAgentIn: 'New Agent in',
     removeFromSidebar: 'Remove from Sidebar', projectAdded: 'Project added.',
     projectRemoved: 'Project removed from the sidebar.',
     projectError: 'Could not update the project.', invalidProject: 'Choose a valid project folder.',
     missingProject: 'The project folder no longer exists.', symlinkProject: 'A project folder cannot be used through a symbolic link.',
     protectedProject: 'This folder cannot be used as a project.',
-    chats: 'Chats', folders: 'Folders', showMore: 'More', showLess: 'Less', empty: 'No chats yet',
+    chats: 'Chats', projects: 'Projects', showMore: 'More', showLess: 'Less', empty: 'No chats yet',
     loading: 'Loading chats…', settings: 'Settings', help: 'Help', profile: 'Profile',
     more: 'Show everything', less: 'Hide details', running: 'working',
     resize: 'Drag to resize, double-click to reset', now: 'now', month: 'mo',
@@ -53,6 +54,19 @@ function page(T) {
     for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
     e.append(...kids);
     return e;
+  };
+  const iconSvg = (...parts) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    for (const [key, value] of Object.entries({
+      viewBox: '0 0 24 24', width: '16', height: '16', 'aria-hidden': 'true',
+      fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    })) svg.setAttribute(key, value);
+    for (const [tag, attrs] of parts) {
+      const shape = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [key, value] of Object.entries(attrs)) shape.setAttribute(key, value);
+      svg.append(shape);
+    }
+    return svg;
   };
   // seznam z minula hned, čerstvý přijde za chvíli; dokud nedorazí, „žádné chaty“ netvrdit (server při startu i vteřiny mlčí)
   const CACHE = 'czek-chats-cache';
@@ -211,7 +225,7 @@ function page(T) {
   }
 
   async function addProject() {
-    const picked = await window.__ZDARMA__.pickFolder({ title: T.addFolder });
+    const picked = await window.__ZDARMA__.pickFolder({ title: T.addProject });
     if (!picked) return;
     const dir = Array.isArray(picked) ? picked[0] : picked;
     const saved = await projectRequest('add', { directory: dir });
@@ -227,14 +241,20 @@ function page(T) {
     document.addEventListener(type, (e) => outsideProfileMenu?.(e.target));
   }
   const build = (nav) => {
-    const addFolder = el('button', { type: 'button', 'data-czek-add-folder': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.addFolder));
+    const addFolder = el('button', { type: 'button', 'data-czek-add-folder': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.addProject));
     addFolder.addEventListener('click', () => addProject().catch(showProjectError));
-    const search = el('button', { type: 'button', 'data-czek-search': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.search), el('kbd', {}, 'Ctrl+P'));
-    search.addEventListener('click', () => document.querySelector('header button:has([data-component="keybind"])')?.click());
-    const settings = el('button', { type: 'button', 'data-czek-nav-settings': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.settings));
-    // dole jen Profil; po kliknutí nabídka jako v Claude (i s položkami dřívější horní lišty okna)
+    // Dole je Profil a přímý vstup do Nastavení; nabídka profilu zachovává položky dřívější horní lišty.
     const menu = el('div', { 'data-czek-menu': '', role: 'menu', 'aria-label': T.profile, hidden: '' });
     const profile = el('button', { type: 'button', 'data-czek-profile': '', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, el('i', { 'aria-hidden': 'true' }, T.profile[0]), el('span', {}, T.profile));
+    const settingsPath = [
+      'M12.22 2h-.44a2 2 0 0 0-1.99 1.82l-.06.65a2 2 0 0 1-1 1.73l-.57.33a2 2 0 0 1-2 .03l-.55-.3a2 2 0 0 0-2.73.73l-.22.38',
+      'a2 2 0 0 0 .73 2.73l.55.3a2 2 0 0 1 1 1.73v.66a2 2 0 0 1-1 1.73l-.55.3a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.55-.3a2 2 0 0 1 2 .03l.57.33',
+      'a2 2 0 0 1 1 1.73l.06.65A2 2 0 0 0 11.78 22h.44a2 2 0 0 0 1.99-1.82l.06-.65a2 2 0 0 1 1-1.73l.57-.33a2 2 0 0 1 2-.03l.55.3a2 2 0 0 0 2.73-.73l.22-.38',
+      'a2 2 0 0 0-.73-2.73l-.55-.3a2 2 0 0 1-1-1.73v-.66a2 2 0 0 1 1-1.73l.55-.3a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.55.3a2 2 0 0 1-2-.03l-.57-.33a2 2 0 0 1-1-1.73l-.06-.65A2 2 0 0 0 12.22 2z',
+    ].join(' ');
+    const settingsGear = el('button', { type: 'button', 'data-czek-settings-gear': '', 'aria-label': T.settings, title: T.settings },
+      iconSvg(['path', { d: settingsPath }],
+        ['circle', { cx: '12', cy: '12', r: '3' }]));
     const items = [];
     const close = (restoreFocus = false) => {
       menu.hidden = true;
@@ -260,13 +280,9 @@ function page(T) {
     };
     // klíče, zobrazení i zbytek dřívější horní lišty je v nastavení (src/ocSettings.js)
     const settingsAt = (s) => (window.__czekOpenSettings ? window.__czekOpenSettings(s) : railClick(nav, 'settings-gear'));
-    settings.addEventListener('click', () => settingsAt('general'));
+    settingsGear.addEventListener('click', () => settingsAt('general'));
     item(T.settings, () => settingsAt('general'));
     item(T.help, () => railClick(nav, 'help'));
-    const context = el('button', { type: 'button', 'data-czek-context': '', hidden: '',
-      'aria-label': tx('View context usage', 'Zobrazit využití kontextu') });
-    context.title = context.getAttribute('aria-label');
-    context.addEventListener('click', () => nativeContext()?.click());
     profile.addEventListener('click', () => { if (menu.hidden) openAt(); else close(true); });
     profile.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -295,10 +311,8 @@ function page(T) {
     const root = el('div', { 'data-czek-chats': '' },
       el('a', { 'data-czek-new': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.newChat)),
       addFolder,
-      search,
-      settings,
       el('div', { 'data-czek-list': '' }),
-      el('div', { 'data-czek-foot': '' }, menu, profile, context));
+      el('div', { 'data-czek-foot': '' }, menu, profile, settingsGear));
     nav.append(root);
     paintProfile();
     return root;
@@ -503,25 +517,29 @@ function page(T) {
     const focusOrigin = menuInList && chatMenu.contains(active) ? menuButton : active;
     const focusRow = list.contains(focusOrigin) && focusOrigin?.parentElement;
     const focusId = focusRow && focusRow.getAttribute('data-czek-chat-id');
-    const focusOptions = focusId && focusOrigin.hasAttribute('data-czek-chat-options');
     if (menuInList) closeChatMenu();
     let nextFocus;
-    const nodes = [el('h3', {}, T.folders)];
+    const nodes = [el('h3', {}, T.projects)];
     const makeRow = (c) => {
-      const a = el('a', { href: `/${b64(c.directory)}/session/${c.id}`, title: `${c.title}\n${c.directory}` },
+      const a = el('a', { href: `/${b64(c.directory)}/session/${c.id}`, title: `${c.title}\n${c.directory}`,
+        'aria-haspopup': 'menu', 'aria-expanded': 'false' },
         el('span', {}, c.title), el('small', {}, ago(c.time.updated)));
       if (c.id === cur.id) a.setAttribute('aria-current', 'page');
       const entry = { link: a, badge: null };
       root.czekBusyLinks.set(c.id, entry);
       paintBusy(entry, c.id, cur.dir);
-      const more = el('button', { type: 'button', 'data-czek-chat-options': '', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
-        'aria-label': `${tx('Chat options', 'Možnosti chatu')} · ${c.title}` }, '⋯');
-      const row = el('div', { 'data-czek-chat-row': '', 'data-czek-chat-id': c.id }, a, more);
-      if (c.id === focusId) nextFocus = focusOptions ? more : a;
-      more.addEventListener('click', () => showChatMenu(c, more));
+      const row = el('div', { 'data-czek-chat-row': '', 'data-czek-chat-id': c.id }, a);
+      if (c.id === focusId) nextFocus = a;
+      a.addEventListener('keydown', (event) => {
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const bounds = row.getBoundingClientRect();
+        showChatMenu(c, a, { x: bounds.right, y: bounds.bottom });
+      });
       row.addEventListener('contextmenu', e => {
         e.preventDefault();
-        showChatMenu(c, more, { x: e.clientX, y: e.clientY });
+        showChatMenu(c, a, { x: e.clientX, y: e.clientY });
       });
       return row;
     };
@@ -622,23 +640,11 @@ function page(T) {
     if (more.textContent !== label) more.textContent = label;
   };
 
-  const nativeContext = () => document.querySelector('[data-session-title] button:has([data-component^="progress-circle"])');
-  function moveContext() {
-    const control = nativeContext();
-    const icon = control?.querySelector('svg');
-    const roots = [...document.querySelectorAll('[data-czek-open="chats"] [data-czek-context]')].filter(b => b.parentElement.getClientRects().length);
-    document.documentElement.toggleAttribute('data-czek-sidebar-context', roots.length > 0 && !!icon);
+  function syncSessionActions() {
     const current = here().id;
-    const activeMenu = roots.some(button => [...button.closest('[data-czek-chats]').querySelectorAll('[data-czek-chat-row] a')]
-      .some(link => link.getAttribute('aria-current') === 'page' && link.pathname.endsWith('/' + current)));
+    const activeMenu = [...document.querySelectorAll('[data-czek-open="chats"] [data-czek-chat-row] a')]
+      .some(link => link.getAttribute('aria-current') === 'page' && link.pathname.endsWith('/' + current));
     document.documentElement.toggleAttribute('data-czek-sidebar-actions', activeMenu);
-    for (const button of roots) {
-      button.hidden = !icon;
-      if (icon && button.czekIcon !== icon.outerHTML) {
-        button.czekIcon = icon.outerHTML;
-        button.replaceChildren(icon.cloneNode(true));
-      }
-    }
   }
 
   const NAV_W = 260;
@@ -693,9 +699,12 @@ function page(T) {
       const wrap = el('div', { 'data-czek-history': '' });
       const back = el('button', { type: 'button', 'data-czek-back': '', 'aria-label': T.back, title: T.back });
       const fwd = el('button', { type: 'button', 'data-czek-forward': '', 'aria-label': T.forward, title: T.forward });
+      const search = el('button', { type: 'button', 'data-czek-search-menu': '', 'aria-label': T.search, title: T.search },
+        iconSvg(['circle', { cx: '11', cy: '11', r: '6' }], ['path', { d: 'm16 16 4 4' }]));
       back.addEventListener('click', () => history.back());
       fwd.addEventListener('click', () => history.forward());
-      wrap.append(back, fwd);
+      search.addEventListener('click', () => document.querySelector('header button:has([data-component="keybind"])')?.click());
+      wrap.append(back, fwd, search);
       const toggle = [...header.querySelectorAll('button')].find((b) => /postranní panel|sidebar/i.test(b.getAttribute('aria-label') || ''));
       const anchor = toggle?.closest('[data-component="tooltip-trigger"]') || toggle;
       if (anchor) anchor.after(wrap);
@@ -720,7 +729,7 @@ function page(T) {
     });
     navWidth();
     ensureBar();
-    moveContext();
+    syncSessionActions();
     const side = document.getElementById('review-panel');
     if (side && !side.querySelector(':scope > [data-czek-grip]')) grip(side);
   }
@@ -757,7 +766,7 @@ const CHATS_CSS = `
 [data-czek-chats] span, [data-czek-chats] a, [data-czek-folder] { white-space: nowrap; }
 [data-czek-chats] button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
 [data-czek-chats] a { color: inherit; text-decoration: none; }
-[data-czek-new], [data-czek-add-folder], [data-czek-search], [data-czek-nav-settings], [data-czek-folder] {
+[data-czek-new], [data-czek-add-folder], [data-czek-folder] {
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -769,17 +778,14 @@ const CHATS_CSS = `
   border-radius: 6px;
   color: var(--text-strong);
 }
-[data-czek-new]:hover, [data-czek-add-folder]:hover, [data-czek-search]:hover, [data-czek-nav-settings]:hover {
+[data-czek-new]:hover, [data-czek-add-folder]:hover {
   background: var(--surface-base-hover);
 }
-[data-czek-search] { color: var(--text-base); }
-[data-czek-search] span, [data-czek-nav-settings] span, [data-czek-folder] span, [data-czek-new] span, [data-czek-add-folder] span {
+[data-czek-folder] span, [data-czek-new] span, [data-czek-add-folder] span {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-[data-czek-search] kbd { margin-left: auto; font: inherit; font-size: 11px; color: var(--text-weaker); }
-[data-czek-nav-settings] { margin-bottom: 8px; }
 /* plus kreslený z pruhů: znak „+“ z písma neseděl ve středu */
-[data-czek-new] i, [data-czek-add-folder] i, [data-czek-search] i, [data-czek-nav-settings] i, [data-czek-folder] i {
+[data-czek-new] i, [data-czek-add-folder] i, [data-czek-folder] i {
   flex-shrink: 0;
   width: 14px;
   height: 14px;
@@ -824,34 +830,6 @@ const CHATS_CSS = `
   font-size: 10px;
   line-height: 1;
 }
-[data-czek-search] i {
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  box-sizing: border-box;
-  width: 11px;
-  height: 11px;
-  margin: 0 1.5px;
-  position: relative;
-}
-[data-czek-search] i::after {
-  content: '';
-  position: absolute;
-  right: -3px;
-  bottom: -2px;
-  width: 5px;
-  height: 1.5px;
-  background: currentColor;
-  transform: rotate(45deg);
-}
-[data-czek-nav-settings] i {
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  margin: 0 1px;
-  background: radial-gradient(circle, currentColor 0 1.5px, transparent 1.6px);
-}
 [data-czek-folder] i {
   width: 7px;
   height: 7px;
@@ -866,7 +844,7 @@ const CHATS_CSS = `
   display: flex;
   align-items: center;
   width: 100%;
-  height: 36px;
+  height: 30px;
   border-radius: 8px;
 }
 [data-czek-folder-head]:is(:hover, :focus-within) { background: var(--surface-base-hover); }
@@ -902,27 +880,24 @@ const CHATS_CSS = `
 [data-czek-chats] [data-czek-show-older]:hover { background: var(--surface-base-hover); color: var(--text-strong); }
 [data-czek-list] h3 { margin: 0; padding: 8px 8px 4px; font-size: 12px; font-weight: 400; color: var(--text-weak); }
 [data-czek-list] p { padding: 8px; color: var(--text-weak); }
-[data-czek-folder-group] { display: flex; flex-direction: column; }
+[data-czek-folder-group] { display: flex; flex-direction: column; gap: 4px; }
 [data-czek-list] a { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px 0 32px; border-radius: 6px; }
 [data-czek-list] a:hover { background: var(--surface-base-hover); }
 [data-czek-list] a[aria-current="page"] { background: var(--surface-base-active); color: var(--text-strong); }
 [data-czek-list] a span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-czek-list] a small { flex-shrink: 0; font-size: 11px; color: var(--text-weaker); }
-[data-czek-chat-row] { display: flex; align-items: center; border-radius: 6px; }
-[data-czek-chat-row] a { flex: 1; min-width: 0; }
+[data-czek-chat-row] { display: flex; align-items: center; height: 30px; flex-shrink: 0; border-radius: 6px; }
+[data-czek-chat-row] a { flex: 1; min-width: 0; height: 100%; }
 [data-czek-chat-row]:has(a[aria-current="page"]) { background: var(--surface-base-active); }
-[data-czek-chat-row]:hover small, [data-czek-chat-row]:focus-within small { visibility: hidden; }
-[data-czek-chats] [data-czek-chat-options], [data-czek-chats] [data-czek-context] {
+[data-czek-settings-gear] {
+  display: grid;
   flex: 0 0 28px; height: 28px; border-radius: 6px; font-size: 17px;
+  width: 28px; padding: 0; place-items: center; color: var(--text-weak);
 }
-[data-czek-chats] [data-czek-chat-options] { margin-right: 4px; }
-[data-czek-chat-row]:not(:hover, :focus-within) [data-czek-chat-options]:not([aria-expanded="true"]) { opacity: 0; }
-[data-czek-chat-options]:hover, [data-czek-context]:hover { background: var(--surface-base-hover) !important; }
+[data-czek-settings-gear]:hover { background: var(--surface-base-hover) !important; color: var(--text-strong); }
 [data-czek-foot] { display: flex; align-items: center; gap: 4px; }
 [data-czek-chats] [data-czek-foot] [data-czek-profile] { flex: 1; min-width: 0; }
-[data-czek-context] svg { margin: auto; }
-[data-czek-sidebar-actions] [data-session-title] [data-slot="dropdown-menu-trigger"],
-[data-czek-sidebar-context] [data-session-title] [data-component="tooltip-v2-trigger"]:has([data-component^="progress-circle"]) {
+[data-czek-sidebar-actions] [data-session-title] [data-slot="dropdown-menu-trigger"] {
   display: none !important;
 }
 [data-czek-chat-menu], [data-czek-chat-dialog], [data-czek-chat-status] {
@@ -965,7 +940,7 @@ const CHATS_CSS = `
 [data-czek-menu][hidden] { display: none; }
 [data-czek-chats] [data-czek-menu] button { padding: 8px 10px; border-radius: 6px; text-align: left; }
 [data-czek-chats] [data-czek-menu] button:is(:hover, :focus-visible) { background: var(--surface-base-hover); color: var(--text-strong); }
-[data-czek-chats] :is([data-czek-profile], [data-czek-menu] button):focus-visible {
+[data-czek-chats] :is([data-czek-profile], [data-czek-settings-gear], [data-czek-menu] button):focus-visible {
   outline: 2px solid var(--text-strong); outline-offset: -2px;
 }
 
