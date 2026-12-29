@@ -649,6 +649,8 @@ function page(T) {
 
   const NAV_W = 260;
   const sidebarClosed = (nav) => !!nav.querySelector('[data-component="sidebar-rail"]')?.nextElementSibling?.hasAttribute('inert');
+  const sidebarToggle = () => [...document.querySelectorAll('header button')]
+    .find((b) => /postranní panel|sidebar/i.test(b.getAttribute('aria-label') || b.title || ''));
 
   // šířka otevřeného panelu pro odsazení hlavního sloupce (--main-left)
   function navWidth() {
@@ -699,8 +701,8 @@ function page(T) {
       back.addEventListener('click', () => history.back());
       fwd.addEventListener('click', () => history.forward());
       search.addEventListener('click', () => document.querySelector('header button:has([data-component="keybind"])')?.click());
-      wrap.append(back, fwd, search);
-      const toggle = [...header.querySelectorAll('button')].find((b) => /postranní panel|sidebar/i.test(b.getAttribute('aria-label') || ''));
+      wrap.append(search, back, fwd);
+      const toggle = sidebarToggle();
       const anchor = toggle?.closest('[data-component="tooltip-trigger"]') || toggle;
       if (anchor) anchor.after(wrap);
       else header.querySelector('div.flex.items-center')?.append(wrap);
@@ -967,6 +969,7 @@ html[data-czek-sidebar-open]::after {
   content: '';
   pointer-events: none;
 }
+html:has(body > [data-czek-settings])::after { content: none; }
 header { z-index: 40 !important; }
 div[style*="--main-left"] {
   --main-left: var(--czek-nav-w, 0px) !important;
@@ -979,7 +982,18 @@ header button[aria-label="Search files"],
 header #opencode-titlebar-center button:has([data-component="keybind"]) { display: none !important; }
 header button[aria-label="Nová relace"],
 header button[aria-label="New session"] { display: none !important; }
-[data-czek-history] { display: flex; align-items: center; gap: 0; margin-left: 2px; }
+[data-czek-history] {
+  display: flex; align-items: center; gap: 0; margin-left: 2px;
+}
+html[data-czek-sidebar-open] :is([data-czek-back], [data-czek-forward]) {
+  position: fixed; z-index: 41; top: calc((var(--czek-tools-top, 48px) - 24px) / 2);
+}
+html[data-czek-sidebar-open] [data-czek-back] {
+  left: calc(var(--czek-divider-x, 0px) - 64px);
+}
+html[data-czek-sidebar-open] [data-czek-forward] {
+  left: calc(var(--czek-divider-x, 0px) - 36px);
+}
 [data-czek-history] button {
   width: 28px; height: 24px; padding: 0; border: 0; border-radius: 6px;
   background: transparent; color: var(--text-weak); cursor: pointer;

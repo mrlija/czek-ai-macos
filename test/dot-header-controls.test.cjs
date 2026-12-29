@@ -40,11 +40,28 @@ test('title uses empty space between controls, not width of the collapsed center
  let right=1200,lifted=false;const values={};const lane={querySelectorAll:()=>[],previousElementSibling:{querySelectorAll:()=>[control(14,124)]},nextElementSibling:{querySelectorAll:()=>[control(right,right+60)]}};
  const header={getBoundingClientRect:()=>box(0,1560,48),querySelector:q=>q.startsWith(':scope')?lane:null};
  const title={getBoundingClientRect:()=>box(320,800),offsetHeight:34,setAttribute:()=>lifted=true,removeAttribute:()=>lifted=false};
- const ctx={document:{documentElement:{toggleAttribute(){},style:{setProperty:(k,v)=>values[k]=v}},querySelector:s=>s==='[data-session-title]'?title:control(0,310)},headerSlotPlace:()=>({row:{closest:()=>header}}),getComputedStyle:e=>({visibility:e.hiddenNow?'hidden':'visible'})};
+ const ctx={document:{documentElement:{toggleAttribute(){},style:{setProperty:(k,v)=>values[k]=v}},querySelector:s=>s==='[data-session-title]'?title:s==='[data-czek-bar-title]'?null:control(0,310)},headerSlotPlace:()=>({row:{closest:()=>header}}),getComputedStyle:e=>({visibility:e.hiddenNow?'hidden':'visible'})};
  vm.runInNewContext(src.slice(src.indexOf('function syncTitleLane()'),src.indexOf('function placeHeaderBtns()'))+';syncTitleLane()',ctx);
  assert.equal(lifted,true);assert.equal(values['--czek-title-x'],'318px');assert.equal(values['--czek-title-width'],'540px');
  right=420;ctx.syncTitleLane();assert.equal(lifted,false);
  // hledání skryté při otevřeném panelu místo nezabírá (dřív se název do lišty skoro nikdy nedostal)
  right=1200;const search={...control(330,570),hiddenNow:true};lane.querySelectorAll=()=>[search];ctx.syncTitleLane();assert.equal(lifted,true);assert.equal(values['--czek-title-width'],'540px');
  search.hiddenNow=false;ctx.syncTitleLane();assert.equal(lifted,false);
+});
+
+test('chat title starts next to project title in the topbar',()=>{
+ const box=(left,right,height=34)=>({left,right,width:right-left,top:0,bottom:height,height});
+ const project={getBoundingClientRect:()=>box(240,340)};
+ const title={getBoundingClientRect:()=>box(320,800),offsetHeight:34,setAttribute:()=>lifted=true,removeAttribute:()=>lifted=false};
+ let lifted=false;
+ const lane={querySelectorAll:()=>[],previousElementSibling:{querySelectorAll:()=>[]},nextElementSibling:{querySelectorAll:()=>[{getBoundingClientRect:()=>box(900,960)}]}};
+ const header={getBoundingClientRect:()=>box(0,1000,48),querySelector:q=>q.startsWith(':scope')?lane:null};
+ const ctx={document:{documentElement:{toggleAttribute(){},style:{setProperty:(k,v)=>values[k]=v}},querySelector:s=>s==='[data-session-title]'?title:s==='[data-czek-bar-title]'?project:null},headerSlotPlace:()=>({row:{closest:()=>header}}),getComputedStyle:()=>({visibility:'visible'}),values:{}};
+ title.setAttribute=()=>lifted=true;
+ title.removeAttribute=()=>lifted=false;
+ const values=ctx.values;
+ vm.runInNewContext(src.slice(src.indexOf('function syncTitleLane()'),src.indexOf('function placeHeaderBtns()'))+';syncTitleLane()',ctx);
+ assert.equal(lifted,true);
+ assert.equal(values['--czek-title-x'],'348px');
+ assert.equal(values['--czek-title-width'],'540px');
 });

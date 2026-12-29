@@ -339,7 +339,10 @@ body > div > div.bg-background-base { background: var(--background-base) !import
 /* úzké okno (nebo zvětšení Windows 150 %): hledání se jinak dotýká tlačítka Prohlížeč */
 body > div > div.bg-background-base > header > div.grid { column-gap: 12px; }
 body > div > div.bg-background-base > header > div.grid button:has([data-component="keybind"]) { display: none !important; }
-body > div > div.bg-background-base > header { background: var(--v2-background-bg-deep) !important; }
+body > div > div.bg-background-base > header {
+  background: var(--v2-background-bg-deep) !important;
+  border-bottom: 0 !important;
+}
 nav[data-component="sidebar-nav-desktop"], nav[data-component="sidebar-nav-desktop"] .bg-background-base,
 [data-component="sidebar-rail"] { background: var(--v2-background-bg-deep) !important; }
 nav[data-component="sidebar-nav-desktop"] .border-border-weaker-base { border-color: transparent !important; }
