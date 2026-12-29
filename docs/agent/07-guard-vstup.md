@@ -15,7 +15,7 @@ Model nevidí zdrojáky pluginu, vidí jen výsledek hooků. Každý zásah prot
 | `teacher.json` | `src/opencode.js:630` «function writeTeacherState(state, on = true)» | `{ kitDir, default: bool, sessions: { <id>: bool }, pending: { on, at } nebo null }`; nejvýš 500 relací; funkce vypnuta = soubor smazán |
 | `presets.json` | `src/opencode.js:853` «function applyPresets(cfg, on, available = null» | `{ agents: { <agent>: { id, name, skills: [..], core?: [..], plan } } }` |
 | `preset-extras.json` | `src/opencode.js:881` «function writeExtrasState(state, on = true)» | `{ sessions: { <id>: [agent…] }, pending: { extras, at } nebo null }`; nejvýš 4 agenti |
-| `output-rules.json` | `src/main.js:2689` «const rulesPath = () => path.join(» | `{ "*"?: text, "<agent>"?: text }`; text nejvýš 4000 znaků |
+| `output-rules.json` | `src/main.js:2719` «const rulesPath = () => path.join(» | `{ "*"?: text, "<agent>"?: text }`; text nejvýš 4000 znaků |
 | `codemode.json` | `src/opencode.js:815` «fs.writeFileSync(CODEMODE_FILE()» | `{ servers, disabled: [jméno…], configDir }` |
 | `toolgate.json` | sám plugin, `src/guard/toolgate.mjs:103` «fs.writeFileSync(file, JSON.stringify(» | `{ <sessionID>: ["game","web",…] }` |
 | původy chatů (`CZEK_ORIGINS_FILE`) | `src/sync.js:122` «if (o.originsFile) writeJson(» | `{ <sessionID>: { device: { id, name, platform }, directory, at } }` |
@@ -441,6 +441,7 @@ Začátky textů (celá doslovná znění jsou v kapitole 16.1):
 | web | web-design | web | — | `src/guard/task-kinds.json:17` «{ "id": "web", "preset": "web-design", "skill": "w» |
 
 Regexy jsou doslova v `task-kinds.json` (kapitola 15 je neopakuje).
+Pravidlo `bugfix` rozpoznává také popisy skrytých, nezobrazujících se, nenačítajících se nebo zamrzlých prvků v češtině i angličtině; příklady mají regresní test v `test/auto-workflow.mjs`.
 
 - Výsledek se používá v `chat.message` (`src/guard/index.mjs:553` «const request = fresh ? taskKind(said) : null;», `:521`, `:539`, `:627`). Pro agenta `build` se z něj vybere automatický preset (`request.preset`).
 
