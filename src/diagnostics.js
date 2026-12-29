@@ -100,8 +100,8 @@ function sizeOf(p) {
 
 /** Kde má OpenCode data (opencode.db). */
 function opencodeDbPath() {
-  const base = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
-  return path.join(base, 'opencode', 'opencode.db');
+  const dir = process.env.OPENCODE_DATA_DIR || path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'opencode');
+  return path.join(dir, 'opencode.db');
 }
 
 function openDb(file) {

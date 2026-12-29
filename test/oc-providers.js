@@ -5,8 +5,17 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const assert = require('assert');
-process.env.XDG_CONFIG_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'zdarma-ocprov-'));
+const testConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zdarma-ocprov-'));
+process.env.XDG_CONFIG_HOME = testConfigDir;
 delete process.env.OPENCODE_CONFIG_DIR;
+const omniRoot = path.join(process.env.XDG_CONFIG_HOME, 'omniroute');
+const pluginSrc = path.join(omniRoot, '@omniroute', 'opencode-plugin');
+fs.mkdirSync(path.join(omniRoot, 'bin'), { recursive: true });
+fs.writeFileSync(path.join(omniRoot, 'bin', 'omniroute.mjs'), '');
+fs.mkdirSync(path.join(pluginSrc, 'dist'), { recursive: true });
+fs.writeFileSync(path.join(pluginSrc, 'package.json'), JSON.stringify({ version: '0.2.1' }));
+fs.writeFileSync(path.join(pluginSrc, 'dist', 'index.js'), '');
+process.env.ZDARMA_OMNIROUTE_ROOT = omniRoot;
 const oc = require('../src/opencode');
 const tiers = require('../src/tiers');
 const models = [{ key: 'kilo/stealth/glyph-cluster', id: 'stealth/glyph-cluster', provider: 'kilo', usable: true, tools: true, context: 256000 }];
@@ -22,14 +31,13 @@ u.enabled_providers = ['zdarma', 'zai']; fs.writeFileSync(oc.writeConfig(4999, m
 c = read(oc.writeConfig(4999, models, { tiers: ov, onlyTiers: true, ocProviders: true }));
 assert.deepStrictEqual(c.enabled_providers, ['zdarma', 'zai'], 'vlastní enabled_providers uživatele se nemaže');
 // napojení přes OmniRoute: krátký seznam poskytovatelů místo všech 324 (skládání katalogu blokovalo server 1,1 s na dotaz)
-const inst = path.join(process.env.APPDATA || '', 'czek-ai', 'omniroute-app', 'node_modules', 'omniroute'); // plugin OmniRoute je součást jeho instalace
-if (!process.env.ZDARMA_OMNIROUTE_ROOT && fs.existsSync(inst)) process.env.ZDARMA_OMNIROUTE_ROOT = inst;
-if (!process.env.ZDARMA_OMNIROUTE_ROOT) { console.log('oc-providers OK (krátký seznam přeskočen: chybí ZDARMA_OMNIROUTE_ROOT)'); process.exit(0); }
 const O = { tiers: ov, onlyTiers: true, ocProviders: true, omniUrl: 'http://127.0.0.1:9', omniKey: 'k', dcp: false }, file = oc.writeConfig(4999, [], O).file;
+assert.deepStrictEqual(read({ file }).enabled_providers, ['zdarma', 'zai', 'opencode-omniroute'], 'custom allowlist is preserved and the OmniRoute plugin is enabled');
 const put = (f) => { const j = JSON.parse(fs.readFileSync(file, 'utf8')); f(j); fs.writeFileSync(file, JSON.stringify(j)); };
 put((j) => { delete j.enabled_providers; j.provider = { ...j.provider, 'muj-server': { name: 'x' } }; });
 c = read(oc.writeConfig(4999, [], O));
 for (const id of ['openai', 'github-copilot', 'xai', 'opencode', 'opencode-omniroute', 'muj-server']) assert.ok(c.enabled_providers.includes(id), id);
 assert.ok(c.enabled_providers.length < 80); assert.strictEqual(oc.writeConfig(4999, [], O).changed, false, 'podruhé beze změny (jinak by se OpenCode pořád restartoval)');
-put((j) => { j.enabled_providers = ['openai']; }); assert.deepStrictEqual(read(oc.writeConfig(4999, [], O)).enabled_providers, ['openai'], 'vlastní seznam uživatele zůstává');
+put((j) => { j.enabled_providers = ['openai']; }); assert.deepStrictEqual(read(oc.writeConfig(4999, [], O)).enabled_providers, ['openai', 'opencode-omniroute'], 'vlastní seznam zůstane a OmniRoute se přidá');
 console.log('oc-providers OK');
+fs.rmSync(testConfigDir, { recursive: true, force: true });

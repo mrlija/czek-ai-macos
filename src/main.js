@@ -115,6 +115,15 @@ const CLASSIC = process.argv.includes('--classic');
 
 // Testy/harness mohou podstrčit vlastní profil, ať nesahají na skutečná data.
 if (process.env.ZDARMA_USER_DATA) app.setPath('userData', process.env.ZDARMA_USER_DATA);
+const OPENCODE_RECOVERY_XDG_HOME = app.getPath('userData');
+const OPENCODE_RECOVERY_DIR = path.join(OPENCODE_RECOVERY_XDG_HOME, 'opencode');
+const OPENCODE_RECOVERY_MARKER = path.join(app.getPath('userData'), 'opencode-data-recovery');
+process.env.CZEK_OPENCODE_RECOVERY_DIR = OPENCODE_RECOVERY_DIR;
+process.env.CZEK_OPENCODE_RECOVERY_MARKER = OPENCODE_RECOVERY_MARKER;
+if (!process.env.OPENCODE_DATA_DIR && fs.existsSync(OPENCODE_RECOVERY_MARKER)) {
+  process.env.XDG_DATA_HOME = OPENCODE_RECOVERY_XDG_HOME;
+  process.env.OPENCODE_DATA_DIR = OPENCODE_RECOVERY_DIR;
+}
 // Jazyk prohlížeče oken (data, „před 3 minutami“ v OpenCode) podle jazyka Zdarmy – musí být před startem.
 try {
   const l = JSON.parse(require('fs').readFileSync(require('path').join(app.getPath('userData'), 'settings.json'), 'utf8')).lang;
@@ -687,7 +696,18 @@ ipcMain.on('splash:early', () => earlyGo());
 /** Po „Začít hned“ je OmniRoute připravený → přepnout, až agent nepracuje a v poli není nic rozepsaného. */
 async function switchToOmni() {
   const draft = () => (ocWin && !ocWin.isDestroyed() ? ocWin.webContents.executeJavaScript(`!!(document.querySelector('[data-component="prompt-input"]')?.innerText || '').trim()`).catch(() => false) : false);
-  while (!quitting && omni?.ready && (openingOpencode || await ocWorking() || await draft())) await new Promise((r) => setTimeout(r, Number(process.env.CZEK_RESTART_POLL_MS) || 4000));
+  let lastWaitLog = Date.now();
+  while (!quitting && omni?.ready) {
+    const opening = !!openingOpencode;
+    const working = !opening && await ocWorking();
+    const hasDraft = !opening && !working && await draft();
+    if (!opening && !working && !hasDraft) break;
+    if (Date.now() - lastWaitLog >= 15000) {
+      logLine('[start] přechod na OmniRoute čeká', opening ? 'OpenCode se otevírá' : working ? 'agent pracuje' : 'rozepsaná zpráva');
+      lastWaitLog = Date.now();
+    }
+    await new Promise((r) => setTimeout(r, Number(process.env.CZEK_RESTART_POLL_MS) || 4000));
+  }
   if (quitting || !omni?.ready) return;
   await waitOmniCatalog();
   await syncOpencodeConfig({ fresh: true });
@@ -2079,6 +2099,7 @@ async function watchInstances(why = 'timer') {
 }
 
 let openingOpencode;
+let opencodeRecoveryNoticeShown = false;
 function openOpencodeWindow() {
   if (!openingOpencode) openingOpencode = createOpencodeWindow().finally(() => { openingOpencode = null; });
   return openingOpencode;
@@ -2106,6 +2127,10 @@ async function createOpencodeWindow() {
   const firstTrust = settings.trustedFolders === undefined; if (firstTrust) folderTrust.seed([settings.lastCwd, ...(settings.recentCwds || [])].filter((d) => d && isDir(d)));
   // server startuje ve složce, kterou hned načte → nepovolená počká na odpověď v okně
   const url = await ocServer.start(Number(process.env.ZDARMA_OC_PORT) || 4096, folderTrust.ready(ocCwd()) ? ocCwd() : app.getPath('documents'));
+  if (ocServer.recoveredData) {
+    const { changed: dataChanged } = await syncOpencodeConfig();
+    if (dataChanged) await ocServer.restart();
+  }
   if (firstTrust) folderTrust.seed((await ocProjects()).filter((d) => isDir(d) && path.dirname(d) !== d));
   // IT 55 (root cause A z IT 54): pre-warm bootstrapu adresáře. Server je po „listening" ~1–2,6 s nečinný –
   // první ?directory= request ze SPA (až po otevření okna) spustí „creating instance" + bootstrap (~3,9 s),
@@ -2211,6 +2236,14 @@ async function createOpencodeWindow() {
       if (err.code !== 'ERR_FAILED' && err.errno !== -2) throw err;
       logLine('[opencode] ERR_FAILED při startu, opakuji načtení bez cache');
       await opened.loadURL(url, { extraHeaders: 'Cache-Control: no-cache\r\n' });
+    }
+    if (ocServer.recoveredData && !opencodeRecoveryNoticeShown && !process.env.ZDARMA_HIDDEN) {
+      opencodeRecoveryNoticeShown = true;
+      dialog.showMessageBox(opened, {
+        type: 'warning',
+        title: I18N.t('dlg.ocDbRecoveredTitle'),
+        message: I18N.t('dlg.ocDbRecovered'),
+      }).catch((e) => logLine('[opencode] upozornění na oddělenou databázi nešlo zobrazit:', e.message));
     }
   } catch (e) {
     if (opened.isDestroyed() || quitting) return;

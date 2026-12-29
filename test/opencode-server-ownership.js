@@ -8,7 +8,7 @@ const { EventEmitter } = require('node:events');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/opencodeServer.js'), 'utf8');
 
-function fixture(externalTitle, health = { healthy: true, version: '1.19.5' }, platform = 'win32', status = 200) {
+function fixture(externalTitle, health = { healthy: true, version: '1.19.5' }, platform = 'win32', status = 200, databaseError = false) {
   const preferred = 4096;
   const alternate = 4367;
   const fakeBin = path.join(__dirname, 'synthetic-opencode.exe');
@@ -16,10 +16,11 @@ function fixture(externalTitle, health = { healthy: true, version: '1.19.5' }, p
   const killed = [];
   const binds = [];
   const requests = [];
+  const writes = [];
   const module = { exports: {} };
   const requireFake = (id) => {
     if (id === 'child_process') return {
-      spawn(bin, args) {
+      spawn(bin, args, options) {
         const child = new EventEmitter();
         child.stdout = new EventEmitter();
         child.stderr = new EventEmitter();
@@ -27,7 +28,12 @@ function fixture(externalTitle, health = { healthy: true, version: '1.19.5' }, p
         child.killed = false;
         child.pid = 7001;
         child.kill = () => killed.push(String(child.pid));
-        spawned.push({ bin, args, child });
+        spawned.push({ bin, args, options, child });
+        if (databaseError && spawned.length === 1) setTimeout(() => {
+          child.stderr.emit('data', 'Error: Database is not empty and has no session table');
+          child.exitCode = 1;
+          child.emit('exit', 1, null);
+        }, 0);
         return child;
       },
       execFileSync(_exe, args) { killed.push(args[1]); },
@@ -47,6 +53,8 @@ function fixture(externalTitle, health = { healthy: true, version: '1.19.5' }, p
     if (id === 'fs') return {
       statSync(file) { return { isFile: () => file === fakeBin }; },
       existsSync: () => true,
+      mkdirSync() {},
+      writeFileSync(file, value) { writes.push([file, value]); },
     };
     if (id === 'os') return { homedir: () => path.dirname(fakeBin) };
     if (id === 'path') return path;
@@ -56,11 +64,12 @@ function fixture(externalTitle, health = { healthy: true, version: '1.19.5' }, p
   };
   vm.runInNewContext(source, {
     module, require: requireFake,
-    process: { platform, env: { OPENCODE_BIN: fakeBin, SHELL: 'synthetic' } },
+    process: { platform, env: { OPENCODE_BIN: fakeBin, SHELL: 'synthetic', CZEK_OPENCODE_RECOVERY_DIR: '/test/czek-user-data/opencode', CZEK_OPENCODE_RECOVERY_MARKER: '/test/recovered' } },
     AbortSignal, setTimeout,
     async fetch(url) {
       const port = Number(new URL(url).port);
       requests.push(port);
+      if (databaseError && spawned.length === 1) return new Response('unavailable', { status: 500 });
       const title = port === preferred ? externalTitle : 'OpenCode';
       if (port === preferred && url.endsWith('/global/health') && health !== 'html') {
         return Response.json(health);
@@ -69,7 +78,7 @@ function fixture(externalTitle, health = { healthy: true, version: '1.19.5' }, p
       return new Response('<title>' + title + '</title>', { headers: { 'content-type': 'text/html' } });
     },
   });
-  return { server: new module.exports.OpencodeServer(), preferred, alternate, fakeBin, spawned, killed, binds, requests };
+  return { server: new module.exports.OpencodeServer(), preferred, alternate, fakeBin, spawned, killed, binds, requests, writes };
 }
 
 (async () => {
@@ -103,6 +112,15 @@ function fixture(externalTitle, health = { healthy: true, version: '1.19.5' }, p
     assert.equal(spawned.length, 1);
     server.stop();
     assert.deepEqual(killed, ['7001'], 'stop only the child spawned by this instance');
+  }
+  {
+    const { server, preferred, alternate, spawned, writes } = fixture('Unrelated service', undefined, 'darwin', 200, true);
+    assert.equal(await server.start(preferred), 'http://127.0.0.1:' + alternate + '/', 'incompatible DB should retry with isolated czek-ai data');
+    assert.equal(spawned.length, 2, 'retry once after DB schema conflict');
+    assert.equal(spawned[1].options?.env?.OPENCODE_DATA_DIR, '/test/czek-user-data/opencode');
+    assert.equal(spawned[1].options?.env?.XDG_DATA_HOME, '/test/czek-user-data', 'OpenCode itself must use the isolated XDG data home');
+    assert.deepEqual(Array.from(writes[0]), ['/test/recovered', '1'], 'remember the isolated data path for the next launch');
+    assert.equal(server.recoveredData, true);
   }
   console.log('opencode-server-ownership OK');
 })().catch((err) => { console.error(err); process.exitCode = 1; });

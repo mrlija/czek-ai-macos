@@ -148,7 +148,7 @@ const canBind = (port) => new Promise((ok) => { const s = net.createServer(); s.
 
 class Poisoned extends Error {}
 class OpencodeServer {
-  constructor() { this.child = null; this.port = null; this.log = []; this.home = null; this.lastRestart = null; this.nextRestart = null; }
+  constructor() { this.child = null; this.port = null; this.log = []; this.home = null; this.lastRestart = null; this.nextRestart = null; this.recoveredData = false; }
 
   get url() { return this.port ? `http://127.0.0.1:${this.port}/` : null; }
 
@@ -179,7 +179,7 @@ class OpencodeServer {
   }
 
   /** Spustí server (nebo vrátí běžící). Vyhodí chybu s pochopitelnou zprávou. */
-  async start(preferredPort = 4096, cwd = os.homedir(), attempt = 1) {
+  async start(preferredPort = 4096, cwd = os.homedir(), attempt = 1, dataRecovery = false) {
     this.cwd = cwd;
     if (this.child && this.port && await isOpencodeAt(this.port)) return this.url;
     const bin = findOpencode();
@@ -207,6 +207,17 @@ class OpencodeServer {
     }
     const tail = this.log.join('').slice(-600);
     this.stop();
+    if (!dataRecovery && /database is not empty and has no session table/i.test(tail)
+      && !process.env.OPENCODE_DATA_DIR && process.env.CZEK_OPENCODE_RECOVERY_DIR) {
+      const recoveryDir = process.env.CZEK_OPENCODE_RECOVERY_DIR;
+      fs.mkdirSync(recoveryDir, { recursive: true });
+      if (process.env.CZEK_OPENCODE_RECOVERY_MARKER) fs.writeFileSync(process.env.CZEK_OPENCODE_RECOVERY_MARKER, '1');
+      process.env.XDG_DATA_HOME = path.dirname(recoveryDir);
+      process.env.OPENCODE_DATA_DIR = recoveryDir;
+      this.recoveredData = true;
+      this.onOutput?.('[boot] nekompatibilní databáze OpenCode ponechána beze změny; opakuji start s oddělenými daty czek-ai');
+      return this.start(port, cwd, attempt + 1, true);
+    }
     // databázi chvíli drží jiný (končící) OpenCode – 27. 11. to shodilo start na „database is locked“ → zkusit znovu
     if (attempt < 4 && /database is locked/i.test(tail)) { await new Promise((r) => setTimeout(r, 3000)); return this.start(preferredPort, cwd, attempt + 1); }
     throw new Error(`OpenCode server se nespustil.${tail ? '\n' + tail : ''}`);

@@ -1046,6 +1046,8 @@
     'splash.omniWait': ['Nabíhá, obvykle do minuty', 'Starting, usually under a minute'],
     'splash.omniOff': ['Vypnuto, směruje czek-ai sama', 'Off, czek-ai routes on its own'],
     'dlg.ocFailed':['{err}\n\nOtevírám původní chat czek-ai.', '{err}\n\nOpening the czek-ai classic chat instead.'],
+    'dlg.ocDbRecoveredTitle': ['Databáze OpenCode', 'OpenCode database'],
+    'dlg.ocDbRecovered': ['Dosavadní databáze OpenCode je neúplná nebo nepatří této verzi. Původní data zůstala zachována a czek-ai teď používá oddělenou databázi.', 'The existing OpenCode database is incomplete or belongs to a different version. The original data was left untouched, and czek-ai is now using a separate database.'],
 
     // ---- závod: combo bez volného limitu (src/race.js)
     'race.noQuota': ['Free modely tieru {combo} mají teď vyčerpaný limit{wait}. Zkus to za chvíli znovu, nebo přidej další vlastní free klíče: menu czek-ai → Nastavení krok za krokem. (OmniRoute: {orig})', 'All free models of {combo} are out of quota right now{wait}. Try again in a moment, or add more of your own free keys: czek-ai menu → Step-by-step setup. (OmniRoute: {orig})'],

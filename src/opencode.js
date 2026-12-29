@@ -756,7 +756,7 @@ function applyGuard(cfg, on, zenTiers, zenTierAliases) {
 // OpenCode při každém načtení okna 4–7× skládá katalog všech 324 poskytovatelů z models.dev. Změřeno 23. 12. 2026: 1,1–1,3 s
 // čistého výpočtu na jeden dotaz a server mezitím neodpovídá nikomu (dlouhý chat se otevřel až za 25 s, panel ukázal
 // „Zatím žádné chaty“, v logu 123× „renderer neodpovídá při načítání“). Zůstanou poskytovatelé, ke kterým má smysl se
-// připojit, a všechno, co má uživatel v konfiguraci nebo přihlášené. Vlastní seznam uživatele se nemění.
+// připojit a všechno, co má uživatel v konfiguraci nebo přihlášené. Vlastní seznam zůstane; přidá se jen OmniRoute.
 // CZEK_LEAN_CATALOG=0 vypne.
 const LEAN_MARK = 'czek-ai-short-list';
 const LEAN = ['opencode', 'opencode-go', 'opencode-omniroute', 'omniroute', 'openai', 'anthropic', 'google', 'github-copilot', 'xai', 'poe', 'gitlab', 'openrouter', 'groq', 'mistral', 'cerebras',
@@ -765,6 +765,10 @@ const LEAN = ['opencode', 'opencode-go', 'opencode-omniroute', 'omniroute', 'ope
   'ollama-cloud', 'lmstudio', 'digitalocean', 'snowflake-cortex', 'requesty', 'nebius', 'sambanova', 'orcarouter'];
 function applyLeanCatalog(cfg) {
   const ours = Array.isArray(cfg.enabled_providers) && cfg.enabled_providers.includes(LEAN_MARK);
+  if (Array.isArray(cfg.enabled_providers) && !ours) {
+    cfg.enabled_providers = [...new Set([...cfg.enabled_providers, 'opencode-omniroute'])];
+    return;
+  }
   if (cfg.enabled_providers && !ours) return;
   if (process.env.CZEK_LEAN_CATALOG === '0') { delete cfg.enabled_providers; return; }
   let signed = [];

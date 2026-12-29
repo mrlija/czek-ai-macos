@@ -7,6 +7,11 @@ const assert = require('assert');
 const d = require('../src/diagnostics');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zdarma-diag-'));
+const previousOpenCodeDataDir = process.env.OPENCODE_DATA_DIR;
+process.env.OPENCODE_DATA_DIR = dir;
+assert.strictEqual(d.opencodeDbPath(), path.join(dir, 'opencode.db'), 'diagnostics follow the isolated OpenCode data directory');
+if (previousOpenCodeDataDir === undefined) delete process.env.OPENCODE_DATA_DIR;
+else process.env.OPENCODE_DATA_DIR = previousOpenCodeDataDir;
 const write = d.traceWriter(dir);
 const now = Date.now();
 write({ at: now - 1000, requested: 'max', ok: true, model: 'kilo/a', ms: 2000, attempts: [{ model: 'kilo/a', ok: true, inTok: 100, outTok: 10, toolCalls: 1, fixedArgs: 2 }] });
