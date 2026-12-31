@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const threadList = vm.runInNewContext('(' + require('../src/workbench/threads').toString() + ')',
+  { document: { hasFocus: () => true } });
 
 const source = fs.readFileSync(path.join(__dirname, '../src/ocChats.js'), 'utf8');
 const start = source.search(/^  (?:let showOlder = |const (?:isBusy|fill) = )/m);
@@ -28,8 +30,9 @@ const sidebarBits = {
   localStorage: { setItem() {} }, location: { assign() {} }, window: {},
 };
 const fill = vm.runInNewContext(source.slice(start, end) + '\nfill;', {
+  threads: threadList({ el, tx: s => s, here: () => ({ dir: '/project', id: 'abc' }), activity: new Map() }),
   here: () => ({ dir: '/project', id: 'abc' }),
-  document: { activeElement: null }, menuButton: null, tx: s => s, chats: [{ id: 'abc', directory: '/project', title: 'Chat', time: { updated: Date.now() } }],
+  pinned: new Set(), activity: new Map(), document: { activeElement: null }, menuButton: null, tx: s => s, chats: [{ id: 'abc', directory: '/project', title: 'Chat', time: { updated: Date.now() } }],
   busy, busyDir: '/project', busyUntil: 15_000, performance: { now: () => 0 }, T: { projects: 'Projects', openFolder: 'Open folder', showMore: 'More', showLess: 'Less' }, el, folder: s => s, b64: s => Buffer.from(s).toString('base64url'),
   ...sidebarBits,
 });
@@ -58,8 +61,9 @@ function calendarGroups(now, datedChats) {
     querySelector: s => s === '[data-czek-new]' ? button : sidebar,
   };
   const paint = vm.runInNewContext(source.slice(start, end) + '\nfill;', {
+    threads: threadList({ el, tx: s => s, here: () => ({ dir: '/project', id: '' }), activity: new Map() }),
     Date: FixedDate, here: () => ({ dir: '/project', id: '' }),
-    document: { activeElement: null }, menuButton: null, tx: s => s, chats: datedChats.map(([id, instant]) => ({
+    pinned: new Set(), activity: new Map(), document: { activeElement: null }, menuButton: null, tx: s => s, chats: datedChats.map(([id, instant]) => ({
       id, title: id, directory: '/project', time: { updated: Date.parse(instant) },
     })),
     busy: {}, busyDir: '/project', busyUntil: 15_000, performance: { now: () => 0 },

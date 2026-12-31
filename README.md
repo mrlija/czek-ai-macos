@@ -33,7 +33,7 @@
 
 - [O projektu](#o-projektu)
 - [Instalace](#instalace) · [Ze zdrojů](#ze-zdrojů) · [Složka pro třídu](#složka-pro-třídu)
-- [Klíče](#klíče) · [Použití](#použití)
+- [Klíče](#klíče) · [Použití](#použití) · [Práce s chaty](#práce-s-chaty)
 - [Stav](#stav) · [Známé problémy](#známé-problémy) · [Co ještě chybí](#co-ještě-chybí)
 - [Jak se zapojit](#jak-se-zapojit) · [Licence](#licence) · [Kontakt](#kontakt) · [Poděkování](#poděkování)
 
@@ -145,7 +145,7 @@ Ve škole často celá třída sdílí jednu IP adresu a s ní i limit služeb b
 
 Při prvním spuštění tě nastavení provede výběrem jazyka, klíči k modelům zdarma, předplatným, oprávněními agenta, zálohou a zkouškou. Dokud nastavení nedokončíš, připomíná se nad polem zprávy. Každý vložený klíč můžeš ověřit. Pro případ, že jedné službě dojde limit, se hodí klíče od tří různých poskytovatelů.
 
-V Nastavení → Připojení můžeš zapnout Claude Code, Codex nebo Antigravity a u zprávy vybrat, který program má odpovědět. Použije oficiální program na počítači a limity tvého plánu. Program můžeš změnit i uprostřed chatu.
+V Nastavení → Předplatné můžeš nainstalovat Claude Code, Codex nebo Antigravity a přihlásit se. U zprávy vybereš, který program má odpovědět. Použije oficiální program na počítači a limity tvého plánu. Program můžeš změnit i uprostřed chatu. Kliknutím na jeho název otevřeš stejnou konverzaci v původním programu. Claude umí vedle chatu zobrazit i artifact z claude.ai.
 
 > [!IMPORTANT]
 > Klíče nikdy nevkládej do repozitáře, hlášení chyby, snímku obrazovky ani chatu. Pokud klíč unikne, hned ho u poskytovatele zruš a vytvoř nový. Smazání commitu nestačí.
@@ -163,6 +163,25 @@ Aplikace ukládá klíče na tvém počítači a k šifrování používá syst�
 > Najdi, jak se v tomhle projektu spouštějí testy. Napiš mi příkaz a ukaž, ve kterém souboru jsi ho našel. Nic neměň.
 
 V odpovědi hledej konkrétní příkaz a cestu k souboru. Když dojdou limity, aplikace tě odkáže na Průvodce klíči.
+
+## Práce s chaty
+
+- **Nápověda s obrázky a help chat** (F1): krátké návody s číslovanými kroky přímo na snímcích appky. Napiš, co potřebuješ, a levný model poradí, ukáže fotku a odkáže na správnou stránku. Tlačítko **Ukázat v appce** tě tam rovnou přenese.
+- **Ctrl+K** vyhledá chat, složku nebo příkaz. Pro příkazy začni znakem `>`. Připnuté chaty zůstanou nahoře. **Ctrl+Tab** přepne na další chat.
+- **Fronta** během práce agenta zařadí další zprávy k aktuálnímu chatu. Můžeš změnit pořadí, zprávu upravit nebo odebrat a frontu pozastavit. Tlačítko **Fronta** přepíná na okamžité odesílání. Automatické odesílání pokračuje v otevřeném chatu.
+- **Ctrl+F** prohledá historii chatu. U konkrétního zadání vyber **Vytvořit větev chatu**. Nový chat převezme historii po vybranou odpověď. Oba chaty pracují se stejnými soubory.
+- **Ctrl+Alt+R** otevře změny za celý chat, zadání nebo pracovní složku. Klikni na řádek, ulož připomínku a zvol **Vložit do zprávy**. Zprávu odešleš až po kontrole.
+- V **Prohlížeči** vyber telefon, tablet nebo počítač. Náhled můžeš otočit. **Vybrat prvek** vloží po potvrzení do rozepsané zprávy CSS selektor, rozměry a polohu.
+- **Pracovní kopie Gitu (worktrees)** u tlačítka nového chatu vytvoří vedle projektu samostatnou složku pro novou větev, takže víc agentů může pracovat souběžně bez přepisování rozdělaných souborů.
+- **Agenti (Ctrl+Shift+J)** spustí 1 až 4 běžné chaty přímo vedle tvé zprávy. Každý může mít jiný model a instrukce. Pro souběžné úpravy dostane každý vlastní větev a pracovní složku. Výsledky porovnáš vedle zadání a vybrané části přidáš do konceptu. Připojit můžeš i vlastní program ACP v1.
+- **Soubory (Ctrl+Alt+E)** umí hledat v názvech i obsahu, otevřít několik textových souborů, předat výběr do chatu a uložit změny přes Ctrl+S. Při souběžné úpravě se nejdřív zobrazí verze na disku.
+- **Správa verzí (Ctrl+Alt+G)** ukazuje rozdíly, připravené soubory, historii a větve. U GitHubu lze přes přihlášené GitHub CLI pracovat s úkoly a pull requesty. Odeslání a sloučení vyžadují potvrzení.
+- **Úlohy (Ctrl+Alt+T)** uloží posloupnost zadání. Spouští se ručně, jednou, v pracovní dny, každý den nebo po intervalu při otevřené aplikaci. Každý běh dostane samostatný chat. Plány a zadání chrání systémová klíčenka.
+- **Akce projektu (Ctrl+Alt+P)** zobrazí vnořené repozitáře a příkazy z `package.json` a `t3.json`. Příkazy se spouštějí po potvrzení.
+- **Uložená zadání (Ctrl+Alt+S)** vloží uložený text do zprávy nebo do zadání pro více agentů.
+- **Sdílet chat** na spodním konci pravé lišty dočasně zpřístupní jeden chat jednomu čtenáři přes místní odkaz. Návrhy zpráv zkontroluješ před vložením do konceptu.
+
+[Práce v jednom okně, obnova souborů, převzetí změn a omezení](docs/WORKBENCH.md)
 
 ### Veřejné statistiky
 

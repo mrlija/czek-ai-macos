@@ -680,13 +680,12 @@ const until = async (js, label, tries = 60) => {
       const row = ${header}?.querySelector('[data-czek-chat-row]');
       const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 240, clientY: 260 });
       row?.dispatchEvent(event);
-      return { prevented: event.defaultPrevented, items: document.querySelectorAll('[data-czek-chat-menu] button').length };
+      return { prevented: event.defaultPrevented, items: Array.from(document.querySelectorAll('[data-czek-chat-menu] button'), b => b.textContent) };
     })()`);
-    assert.deepStrictEqual(
-      contextMenuProbe,
-      { prevented: true, items: 4 },
-      "pravé kliknutí zachová nabídku akcí chatu",
-    );
+    assert.ok(contextMenuProbe.prevented, "pravé kliknutí otevře vlastní nabídku");
+    for (const label of ["Přejmenovat", "Připnout", "Označit jako nepřečtené", "Odložit na hodinu", "Vyřídit", "Exportovat", "Archivovat", "Smazat…"]) {
+      assert.ok(contextMenuProbe.items.includes(label), "akce chatu „" + label + "“");
+    }
     await ev(
       'document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))',
     );

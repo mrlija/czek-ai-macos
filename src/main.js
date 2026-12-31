@@ -29,6 +29,7 @@ const frame = require('./winFrame'); // jednotná lišta (Windows + macOS)
 const { chatsScript } = require('./ocChats');
 const { settingsScript } = require('./ocSettings');
 const { setupScript, SETUP_CSS } = require('./setupGuide');
+const { helpScript, HELP_CSS } = require('./ocHelp');
 const { withReason } = require('./lastCall');
 const { reloadDidntHelp: it32ReloadDidntHelp, healthyReset: it36HealthyReset, frozenConfirmed: it39FrozenConfirmed, frozenRecoverBlocked: it39FrozenRecoverBlocked, frozenVerdict: it41FrozenVerdict, agentBusy: it61AgentBusy, applyAskEvent: it62ApplyAskEvent, recoverProceeds: it67RecoverProceeds, rebuildPendingAsks: it68RebuildPendingAsks, blankRecover: it70BlankRecover, blockedTickLog: it72BlockedTickLog, busyLabel: it77BusyLabel, catalogWorthWaiting: it81CatalogWorthWaiting } = require('./blankRecovery'); // IT 33: rozhodnutí eskalace obnovy okna → src/blankRecovery.js (deterministicky testovatelné, test/blank-recovery.js); IT 36: healthyReset = kdy zahodit poslední obnovu; IT 39: frozenConfirmed/frozenRecoverBlocked = zmrazený renderer při načítání pod zátěží; IT 41: frozenVerdict = corroboration serverem před crashem zmrazeného rendereru; IT 61: agentBusy = signály „agent zrovna pracuje" před destruktivní obnovou; IT 62: applyAskEvent = nevyřízené žádosti modelu (question/permission); IT 67: recoverProceeds = čítač „picker chybí" resetuje jen když obnova proběhla; IT 68: rebuildPendingAsks = po reconnectu SSE množinu žádostí znovu načíst ze serveru místo slepého mazání; IT 70: blankRecover = práh 20 s větve „prázdná stránka" (stejný vzor jako IT 67); IT 72: blockedTickLog = logování zablokovaných pokusů max 1×/min s čítačem bloků (dřív každý tick = ~12 řádků/min); IT 77: busyLabel = label bloku s prioritou pendingAsks přes race (dřív race vyhrálo label → flake měření app-asks, focus #1 soudu IT 76); IT 81: catalogWorthWaiting = jest appropriate čekat na katalog OmniRoute (0 povolených poskytovatelů → katalog zůstane prázdný, focus #2 soudu IT 80)
 // The preload initializes layout before the app mounts. // IT 47: jednorázový layout-fix reload s claimem před awaitem (race = 2× reload v 2. startu, IT 46); test/test/layout-fix-guard.js
@@ -42,7 +43,7 @@ let fullLog = null;
   const lastArgs = new Map();
   const repeats = new Map();
   const PANEL_POLL = new Set(['tiers', 'usage', 'agents', 'setup', 'profile', 'get']);
-  const SECRET_KEY = /^(key|apikey|api_key|token|secret|password)$/i;
+  const SECRET_KEY = /^(key|apikey|api_key|token|secret|password|email)$/i;
   const redact = (v, depth = 0) => {
     if (depth > 4 || v == null || typeof v !== 'object') return v;
     if (Array.isArray(v)) return v.map((x) => redact(x, depth + 1));
@@ -1103,6 +1104,9 @@ async function stopProxy() {
   if (s) await new Promise((r) => { s.close(() => r()); s.closeAllConnections?.(); });
 }
 
+/** Otisk složky s daty: proxy jiného profilu by odpovídala přes jeho klíče a limity. */
+const profileId = () => require('crypto').createHash('sha256').update(path.resolve(DATA()).toLowerCase()).digest('hex').slice(0, 16);
+
 async function proxyHealth(port) {
   try { return await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(2000) })).json(); } catch { return null; }
 }
@@ -1120,7 +1124,7 @@ async function startProxy(o = {}) {
   const port = Number(settings.proxyPort) || DEFAULTS.proxyPort;
   usageTracker ||= new Usage(path.join(DATA(), 'usage.json'), path.join(DATA(), 'usage-projects.json'));
   const server = createProxy({
-    registry, getSettings: () => settings, version: VERSION, usage: usageTracker,
+    registry, getSettings: () => settings, version: VERSION, profile: profileId(), usage: usageTracker,
     omni: () => (omni?.ready ? omni : null),
     trace: (rec) => {
       (traceWrite ||= diag.traceWriter(DIAG_DIR()))(rec);
@@ -1153,14 +1157,14 @@ async function startProxy(o = {}) {
     proxy.error = proxy.portBusy ? I18N.t('main.portBusy', { port }) : e.message;
     if (e.code === 'EADDRINUSE' && o.fallbackPort) {
       const h = await proxyHealth(port);
-      const same = h?.name === 'zdarma-proxy' && h.version === VERSION; // stejná Zdarma: proxy půjčit
+      const same = h?.name === 'zdarma-proxy' && h.version === VERSION && h.profile === profileId(); // jen druhé okno téhož profilu; cizí profil má jiné klíče a limity
       if (!same) {
         try {
           proxy.port = await listen(server, 0);
           proxy.server = server;
           writeEndpoint();
           proxy.error = '';
-          proxy.note = h?.name === 'zdarma-proxy'
+          proxy.note = h?.name === 'zdarma-proxy' && h.version !== VERSION
             ? I18N.t('main.portOld', { port, v: h.version, p: proxy.port })
             : I18N.t('main.portOther', { port, p: proxy.port });
         } catch (e2) { proxy.error = e2.message; }
@@ -1215,6 +1219,9 @@ let ocHangSince = 0;
 const blankFixes = [];
 let ocLastFix = null; // IT 32: poslední obnova okna { action: 'reload'|'restart', at } – reload po neúspěšném reloadu escaluje na restart serveru
 let ocLastBusyEvAt = 0; // IT 61: poslední událost session.status jiná než 'idle' z /global/event (agent zrovna pracuje) – obnova nesmí zabít rozjetý fetch zprávy (IT 60 run3/4: restart v 16:53:41Z zabil message fetch, přestože události 'busy' chodily každé 2–3 s)
+const threadActivity = require('./threadActivity')(state => {
+  if (ocWin && !ocWin.isDestroyed()) ocWin.webContents.send('oc:threads', state);
+});
 let ocPendingAsks = new Set(); // IT 62: nevyřízené žádosti modelu z /global/event (question.asked, permission.asked … do replied/rejected) – když model čeká na uživatele, session.status je 'idle' a signály IT 61 vyhasnou; restart nesmí zabít fetch, který legitimně čeká (IT 61 run4)
 // IT 36: zmrazený renderer (hlavní vlákno stránky visí) – loadURL/reload v tom stavu NECOMMITNE (probe: NO-COMMIT 15 s),
 // funguje až znovuvytvoření rendereru: forcefullyCrashRenderer() + loadURL (probe: did-finish-load 0 s).
@@ -1236,7 +1243,7 @@ let ocHealthySince = 0; // kdy stránka naposledy poprvé objevila obsah v kuse 
 const OC_TEXT_PROBE_JS = `(() => {
   const b = document.body;
   if (!b) return 0;
-  const OWN = 'script,style,noscript,[data-czek-blank],[data-czek-video],[data-czek-upgrade],[data-czek-teacher],[data-czek-br],[data-czek-br-btn],[data-czek-hdr],[data-czek-wait],[data-czek-menu-btn],[data-czek-status],[data-zdarma-active],[data-czek-fc],[data-czek-fc-btn],[data-czek-brainstorm],[data-czek-ctx-usage],dialog[data-czek-cpe]';
+  const OWN = 'script,style,noscript,[data-czek-blank],[data-czek-video],[data-czek-upgrade],[data-czek-teacher],[data-czek-br],[data-czek-br-btn],[data-czek-hdr],[data-czek-wait],[data-czek-menu-btn],[data-czek-status],[data-zdarma-active],[data-czek-fc],[data-czek-fc-btn],[data-czek-brainstorm],[data-czek-workspace],[data-czek-ctx-usage],dialog[data-czek-cpe]';
   const vis = (e) => (typeof e.checkVisibility === 'function' ? e.checkVisibility({ checkVisibilityCSS: true }) : !!e.getClientRects().length);
   const pb = document.querySelector('[data-component="prompt-input"], [aria-label="Prompt"], form [contenteditable="true"]');
   if (pb && vis(pb)) return 1;
@@ -1660,9 +1667,22 @@ function manualOnlySkills() {
 }
 
 // Programy s předplatným (Claude Code, Codex, Antigravity) v nabídce modelů: src/agents
+const localAgents = require('./agents/acp').registry({ file: () => path.join(DATA(), 'workbench', 'agents.bin'), storage: safeStorage });
+const showInPanel = (url) => { if (ocWin && !ocWin.isDestroyed()) ocWin.webContents.send('oc:br-open', url); };
+// Původní program v terminálu okna: OpenCode si terminál založí samo (POST /pty) a czek-ai mu do požadavku dosadí program místo shellu.
+let nextPty = null;
+async function programTerminal(req) {
+  const dir = String(req?.dir || ''); if (!dir || !fs.existsSync(dir)) return { error: I18N.lang === 'en' ? 'Open a project first.' : 'Nejdřív otevři projekt.' };
+  const spec = await agents.terminal(String(req.id), /^ses_\w+$/.test(req.sid || '') ? req.sid : '', dir); if (spec.error) return spec;
+  nextPty = { spec, until: Date.now() + 20000 }; return { ok: true, resumed: spec.resumed };
+}
 const agents = require('./agents').createAgents({
+  local: localAgents.adapter,
   settings: () => settings, save: () => saveSettings(), file: () => path.join(app.getPath('userData'), 'agents.json'), lang: () => I18N.lang, log: (...a) => logLine(...a),
   changed: () => { refreshOpencodeModels(true).catch((e) => logLine('[programy] obnova modelů', e.message)); }, // restart okna až v klidu a po zavření nastavení
+  openUrl: (u) => { if (!process.env.ZDARMA_HIDDEN) shell.openExternal(u); },
+  show: (u) => showInPanel(u), // hotový artifact z claude.ai
+  handoff: (h) => { if (ocWin && !ocWin.isDestroyed()) ocWin.webContents.send('oc:program', h); }, // chat chce artifact → původní Claude Code
 });
 
 async function syncOpencodeConfig(so = {}) {
@@ -1773,7 +1793,7 @@ function setPanelOpen(on) {
   heldRestart = false;
   (async () => { if (!ocServer.child || quitting) return; if (await ocWorking()) restartWhenIdle(); else await restartOpencode(); })().catch((e) => logLine('[opencode] restart po zavření nastavení selhal', e.message));
 }
-const ocWorking = async () => it61AgentBusy(opencodeActivity()) || await ocServer.busy().catch(() => true);
+const ocWorking = async () => workbench?.busy() || it61AgentBusy(opencodeActivity()) || await ocServer.busy().catch(() => true);
 // Změna nastavení uprostřed práce agenta (nebo když server neodpoví do 3 s) se dřív zahodila a okno hlásilo „Modely
 // nejsou dostupné“ (app-presets 25. 12.: uložený preset se do výběru nedostal). Teď se použije, až agent dopracuje.
 let restartTimer = null;
@@ -1836,11 +1856,87 @@ ipcMain.on('oc:menu', (e) => { if (e.sender === ocWin?.webContents) opencodeMenu
 ipcMain.handle('oc:bypass', (e, on) => {
   if (e.sender === ocWin?.webContents && typeof on === 'boolean') setBypass(on);
 });
+let workbench;
+function currentProject() {
+  if (!ocWin || ocWin.isDestroyed() || !ocServer.url) return null;
+  const url = ocWin.webContents.getURL();
+  if (!url.startsWith(ocOrigin() + '/')) return null;
+  const dir = pageDir(url);
+  if (!dir || dir.trim() !== dir || path.dirname(dir) === dir || !isDir(dir) || !folderTrust.ready(dir)) return null;
+  return dir;
+}
+function preferredModel() {
+  let model = settings.router === 'zdarma' ? 'zdarma/max' : opencode.DEFAULT_MODEL;
+  try {
+    const config = opencode.parseJsonc(fs.readFileSync(opencode.CONFIG_FILE(), 'utf8'));
+    if (/^(zdarma|opencode-omniroute)\/[^\s]+$/.test(config.model)) model = config.model;
+  } catch {}
+  return model;
+}
+async function createProjectTree(dir, request) {
+  if (currentProject() !== dir) throw new Error('moved');
+  const created = await require('./worktrees').create(dir, request);
+  if (created?.dir && folderTrust.find(created.dir)?.hash === folderTrust.find(dir)?.hash) folderTrust.seed([created.dir]);
+  return created;
+}
+function projectTools() {
+  if (workbench) return workbench;
+  const { createWorkbench, confirmation } = require('./workbench/main');
+  const online = () => !quitting && ocWin && !ocWin.isDestroyed() && !!ocServer.url;
+  const en = () => I18N.lang === 'en';
+  workbench = createWorkbench({
+    root: path.join(DATA(), 'workbench'), storage: safeStorage, current: currentProject,
+    online, origin: () => online() ? ocOrigin() : '', preferred: preferredModel, en, createTree: createProjectTree,
+    allowed: dir => !!dir && path.isAbsolute(dir) && path.dirname(dir) !== dir && isDir(dir) && folderTrust.ready(dir),
+    notify: dir => { if (online() && currentProject() === dir) ocWin.webContents.send('oc:project-update'); },
+    localAgents, onAgents: agents.localChanged, release: agents.release,
+    pickAgent: async () => {
+      if (process.env.ZDARMA_HIDDEN || !online()) return '';
+      const { canceled, filePaths } = await dialog.showOpenDialog(ocWin, {
+        title: en() ? 'Choose an ACP executable' : 'Vyber spustitelný program ACP',
+        properties: ['openFile'], ...(process.platform === 'win32' ? { filters: [{ name: 'Program', extensions: ['exe'] }] } : {}),
+      });
+      return canceled ? '' : filePaths[0];
+    },
+    confirm: async (action, detail) => {
+      const dir = currentProject(), message = confirmation(en(), action);
+      if (!dir || !message || detail.length > 24000) return false;
+      if (process.env.ZDARMA_HIDDEN) return process.env.CZEK_TEST_CONFIRM === action; // skrytá zkouška nemá kdo potvrdit; povolí jen akci, kterou zkouší
+      const warning = action === 'schedule' ? (en() ? 'Uses your configured permissions and model quota.' : 'Použije nastavená oprávnění a kvótu modelu.') :
+        ['commit', 'push'].includes(action) ? (en() ? 'Configured Git hooks may run.' : 'Mohou se spustit nastavené Git hooky.') : '';
+      const result = await dialog.showMessageBox(ocWin, {
+        type: 'question', title: 'czek-ai', message: message + '?',
+        detail: [dir, warning, detail.replace(/[\u202a-\u202e\u2066-\u2069]/g, '')].filter(Boolean).join('\n\n'),
+        buttons: [en() ? 'Cancel' : 'Zrušit', en() ? 'Confirm' : 'Potvrdit'], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      return result.response === 1 && currentProject() === dir;
+    },
+  });
+  return workbench;
+}
+const projectSender = e => ocWin && !ocWin.isDestroyed() && e.sender === ocWin.webContents &&
+  e.senderFrame === e.sender.mainFrame && e.senderFrame?.url.startsWith(ocOrigin() + '/');
+ipcMain.handle('oc:project', (e, op, req) => projectSender(e)
+  ? projectTools().handle(currentProject(), op, req) : { error: 'trust' });
+ipcMain.handle('oc:worktrees', async (e, request) => {
+  const target = projectSender(e) && currentProject();
+  if (!target) return { error: 'repo' };
+  const git = require('./worktrees');
+  try {
+    if (!request) return await git.inspect(target);
+    if (request.dir !== target || typeof request.branch !== 'string') return { error: 'moved' };
+    return await createProjectTree(target, request);
+  } catch (err) {
+    return { error: /^[a-z]+$/.test(err.message) ? err.message : 'read' };
+  }
+});
+
 function opencodeMenu() {
   return Menu.buildFromTemplate([
     {
       label: 'czek-ai',
       submenu: [
+        { label: I18N.t('menu.help'), accelerator: 'F1', registerAccelerator: false, click: () => ocWin?.webContents.executeJavaScript('window.__czekOpenHelp?.()').catch(() => {}) },
         { label: I18N.t('menu.wizard'), click: () => openSetup() },
         { label: I18N.t('menu.keys'), accelerator: 'Ctrl+,', click: () => openProfileSection('keys') },
         { label: I18N.t('menu.models'), accelerator: 'Ctrl+Shift+M', click: () => openProfileSection('models') },
@@ -1860,6 +1956,7 @@ function opencodeMenu() {
           click: (item) => { settings.fullLog = item.checked; saveSettings(); if (item.checked) startFullLog(); else stopFullLog(); },
         },
         { label: I18N.t('menu.monitor'), accelerator: 'Ctrl+Shift+D', click: () => openMonitorWindow() },
+        { label: I18N.t('menu.agents'), accelerator: 'Ctrl+Shift+J', click: () => ocWin?.webContents.send('oc:show-agents') },
         { label: I18N.t('menu.design'), accelerator: 'Ctrl+Shift+G', click: () => designCanvas?.toggle() },
         { label: I18N.t('menu.openLogs'), click: () => { fs.mkdirSync(FULLLOG_DIR(), { recursive: true }); shell.openPath(FULLLOG_DIR()); } },
         {
@@ -2245,15 +2342,16 @@ async function createOpencodeWindow() {
   ocWin.webContents.on('did-navigate-in-page', (_e, url) => { watchLoop(2000); const d = pageDir(url); if (d) folderTrust.retry(d); warmDir(url); });
   ocWin.on('focus', () => { if (ocWin && !ocWin.isDestroyed()) warmDir(ocWin.webContents.getURL()); });
   const opened = ocWin;
-  opened.on('closed', () => { if (ocWin === opened) ocWin = null; clearInterval(titleTimer); clearTimeout(watchTimer); });
+  projectTools();
+  opened.on('closed', () => { if (ocWin === opened) { ocWin = null; workbench?.revoke(); } clearInterval(titleTimer); clearTimeout(watchTimer); });
   // vzhled czek-ai (src/ocLook.js) je výchozí; menu Zobrazení → Vzhled czek-ai ho vypne
-  ocWin.webContents.on('dom-ready', () => { ocWin?.webContents.insertCSS(ocPatch.OC_CSS + (settings.ocTodo === true ? '' : ocPatch.TODO_HIDE_CSS) + (settings.ocLook === 'opencode' ? require('./ocSettings').SETTINGS_CSS : LOOK_CSS) + SETUP_CSS + (frame.on() ? frame.OC_FRAME_CSS : '')).catch(() => {}); });
+  ocWin.webContents.on('dom-ready', () => { ocWin?.webContents.insertCSS(ocPatch.OC_CSS + (settings.ocTodo === true ? '' : ocPatch.TODO_HIDE_CSS) + (settings.ocLook === 'opencode' ? require('./ocSettings').SETTINGS_CSS : LOOK_CSS) + SETUP_CSS + HELP_CSS + (frame.on() ? frame.OC_FRAME_CSS : '')).catch(() => {}); });
   // se vzhledem Claude není horní lišta okna: její nabídky jsou pod „Profil“ v levém panelu (zkratky platí dál)
   ocWin.webContents.on('dom-ready', () => { ocWin?.setMenuBarVisibility(settings.ocLook === 'opencode'); });
   // bez horní lišty okna není ani řádek nabídek: s původním vzhledem OpenCode je pod tlačítkem Menu v hlavičce
   ocWin.webContents.on('dom-ready', () => { if (frame.on() && ocWin) ocWin.__czekStatus = ''; if (frame.on()) ocWin?.webContents.send('oc:frame-on', { menu: settings.ocLook === 'opencode' }); });
   // nastavení přes celé okno (src/ocSettings.js, hlavní proces src/panelMain.js)
-  ocWin.webContents.on('dom-ready', () => { const page = reopenPanel; reopenPanel = null; ocWin?.webContents.executeJavaScript(settingsScript(I18N.lang) + setupScript(I18N.lang) + (page ? `window.__czekOpenSettings(${JSON.stringify(page)});` : '')).catch((e) => logLine(`[vzhled] nastavení: ${e.message}`)); });
+  ocWin.webContents.on('dom-ready', () => { const page = reopenPanel; reopenPanel = null; ocWin?.webContents.executeJavaScript(settingsScript(I18N.lang) + setupScript(I18N.lang) + helpScript(I18N.lang) + (page ? `window.__czekOpenSettings(${JSON.stringify(page)});` : '')).catch((e) => logLine(`[vzhled] nastavení: ${e.message}`)); });
   // levý panel s chaty ze všech složek a šířka pravého panelu (src/ocChats.js), součást stejného vzhledu
   ocWin.webContents.on('dom-ready', () => { if (settings.ocLook !== 'opencode') ocWin?.webContents.executeJavaScript(chatsScript(I18N.lang)).catch((e) => logLine(`[vzhled] panel chatů: ${e.message}`)); });
   // Při úplně prvním spuštění OpenCode jednorázově přepne nové instalace na nové rozvržení (a přepíše
@@ -2531,6 +2629,10 @@ function installOcPatch() {
     cb({ requestHeaders: h });
   });
   ses.protocol.handle('http', async (req) => {
+    if (nextPty && req.method === 'POST' && req.url.startsWith(ocOrigin()) && new URL(req.url).pathname === '/pty') {
+      const { spec, until } = nextPty; nextPty = null;
+      if (Date.now() < until) { const headers = new Headers(req.headers); headers.delete('content-length'); req = new Request(req.url, { method: 'POST', headers, body: JSON.stringify({ command: spec.command, args: spec.args, env: spec.env, cwd: spec.cwd, title: spec.title }) }); }
+    }
     const dir = req.url.startsWith(ocOrigin()) ? requestDir(req) : null;
     if (dir && !(await folderTrust.check(dir))) return new Response(JSON.stringify({ name: 'UnknownError', data: { message: I18N.t('oc.trustDenied') } }), { status: 403, headers: { 'content-type': 'application/json' } });
     const res = await require('./ocFetch').ocFetch(ses, req);
@@ -2620,6 +2722,7 @@ ipcMain.on('oc:prefs', (e) => {
   e.returnValue = fromOcOrBridge(e)
     ? {
       classicLayout: true,
+      threads: threadActivity.snapshot(),
       autoRe: require('./guard/task-kind.cjs').internal.source, // zprávy, které agentovi posílá czek-guard (initAutoMessages)
       bypassPermissionNotices: bypassPermissionNotices(),
       videoDock: settings.videoDock !== false,
@@ -3033,7 +3136,7 @@ function openProfileSection(section) {
 ipcMain.handle('oc:openSettings', (e, page) => {
   if (!fromOcOrBridge(e)) return false;
   if (['sites','craft'].includes(page)) { openZdarma(page); return true; }
-  return openProfileSection(['general','models','usage'].includes(page) ? page : 'keys');
+  return openProfileSection(['general','plans','models','usage'].includes(page) ? page : 'keys');
 });
 ipcMain.handle('win:close', () => {
   if (ocWin && !ocWin.isDestroyed() && win && !win.isDestroyed()) {
@@ -3376,7 +3479,8 @@ async function usageNow() {
   const refs = [...(omni?.baseLists?.values() || [])].flat().map((m) => m.ref);
   const q = quotaBook().view((refs.length ? refs : (await registry.list().catch(() => ({ models: [] }))).models.map((m) => m.key)).filter((ref) => { const i = registry.provider(ref.split('/')[0].replace(/^z-/, '')); return i && i.enabled !== false && (!i.p?.needsKey || i.key); }));
   for (const [id, l] of Object.entries(q.left)) l.name = nameOf(id);
-  return { ...require('./usageView').usageView(await omniToday(), await monitorSnapshot().catch(() => null), nameOf), ...q };
+  const view = require('./usageView');
+  return { ...view.usageView(view.withDirect(await omniToday(), usageTracker?.direct()), await monitorSnapshot().catch(() => null), nameOf), ...q };
 }
 /** Tiery pro Využití: vše z paměti, nikam se neptá (src/tierView.js). */
 async function tierSnapshot() {
@@ -3457,7 +3561,7 @@ const panel = require('./panelMain').createPanel({
   nativeTheme,
   settings: () => settings, saveSettings, I18N, openPage: openZdarma, modelTiers: () => tiers.tierDefs(settings).map(({id,name})=>({id,name})), menu: opencodeMenu, win: () => ocWin, origin: () => ocOrigin(),
   dataDir: () => DATA(), checkUpdate: () => releaseCheck(true), panelOpen: setPanelOpen, restartHeld: () => heldRestart,
-  smoke: () => wizardSmoke(), testKey: (id) => testProvider(id), badKeys: () => ({ at: keyHealth.at, ids: keyHealth.items.filter((i) => !i.ok && keyKind(i) === 'bad').map((i) => i.provider) }),
+  smoke: () => wizardSmoke(), helpAsk, testKey: (id) => testProvider(id), badKeys: () => ({ at: keyHealth.at, ids: keyHealth.items.filter((i) => !i.ok && keyKind(i) === 'bad').map((i) => i.provider) }),
   pendingUpdate: () => (relPending ? { version: relPending.version, ready: true } : relAvail ? { version: relAvail.version, page: relAvail.page, ready: false } : null),
   applyUpdate: async () => {
     if (INSTALLED || relPending) return (await installPendingRelease()) ? { ok: true, installing: true } : { ok: false };
@@ -3472,7 +3576,8 @@ const panel = require('./panelMain').createPanel({
     openUrl: (u) => (process.env.ZDARMA_HIDDEN ? null : shell.openExternal(u)), // testy: žádná okna
     onChange: (e) => { if (!e.error) refreshOpencodeModels(true).catch((err) => logLine('[účty] obnova modelů', err.message)); }, // nové modely do nabídky (restart až v klidu)
   }),
-  agents, openInstall: (id) => { const u = agents.installUrl(id); if (u && !process.env.ZDARMA_HIDDEN) shell.openExternal(u); },
+  agents, programTerminal, programWaiting: () => !!nextPty,
+  openInstall: (id) => { const u = agents.installUrl(id); if (u && !process.env.ZDARMA_HIDDEN) shell.openExternal(u); },
   freellmStatus: () => freellmGateway.status({ userData: app.getPath('userData'), appPath: app.getAppPath(), offline: !!process.env.ZDARMA_SKIP_NET }),
   freellmStart: () => freellmGateway.start({ userData: app.getPath('userData'), appPath: app.getAppPath(), log: (m) => logLine(m) }),
   freellmStop: () => freellmGateway.stop((m) => logLine(m)),
@@ -3809,26 +3914,27 @@ async function benchFromMenu() {
 // OmniRoute běží → závodní proxy → combo tieru Max (jako plugin v OpenCode), jinak záložní proxy czek-ai (tier Max).
 // Student se tak dozví hned, ne až uprostřed práce, jestli klíče a směrování opravdu dají odpověď modelu.
 ipcMain.handle('wizard:smoke', () => wizardSmoke());
-async function wizardSmoke() {
+/** Jedna odpověď modelu z tieru (zkouška appky, help chat): přes závod modelů, bez OmniRoute přes záložní proxy. */
+async function oneAnswer(tier, messages, { maxTokens = 2048, ms = 90000 } = {}) {
   const t0 = Date.now();
   let url, model, headers = { 'content-type': 'application/json' }, via;
   try {
     if (omni?.ready && raceUrl) {
       url = raceUrl + '/v1/chat/completions';
-      model = omni.comboFor('max') || 'zdarma-max';
+      model = omni.comboFor(tier) || 'zdarma-' + tier;
       const key = omni.apiKey || await omni.ensureKey().catch(() => null);
       if (key) headers.authorization = 'Bearer ' + key;
       via = 'omniroute';
     } else {
       if (!proxy.server) await startProxy({ fallbackPort: true });
       url = proxyStatus().url + '/chat/completions';
-      model = 'max';
+      model = tier;
       via = 'proxy';
     }
-    const r = await fetch(url, { method: 'POST', headers, signal: AbortSignal.timeout(90000),
+    const r = await fetch(url, { method: 'POST', headers, signal: AbortSignal.timeout(ms),
       // Přes OmniRoute jako krok agenta (proud + nástroj), jinak dotaz neprojde závodem. 64 tokenů nestačilo: přemýšlivý model
       // je spotřeboval na úvahu a průvodce hlásil „nefunguje“ (24. 12. 2026: gpt-oss-120b prázdno při 64, „Ano“ při 1024).
-      body: JSON.stringify({ model, stream: via === 'omniroute', max_tokens: 2048, messages: [{ role: 'user', content: I18N.t('main.testPrompt') }],
+      body: JSON.stringify({ model, stream: via === 'omniroute', max_tokens: maxTokens, messages,
         ...(via === 'omniroute' ? { reasoning_effort: 'low', tools: [{ type: 'function', function: { name: 'noop', description: 'Unused. Do not call it, answer with text.', parameters: { type: 'object', properties: {} } } }] } : {}) }) });
     const raw = await r.text();
     let j = null; try { j = JSON.parse(raw); } catch {}
@@ -3841,12 +3947,24 @@ async function wizardSmoke() {
     const content = j?.choices?.[0]?.message?.content;
     const reply = typeof content === 'string' ? content.trim() : '';
     if (j?.error || !reply) return { ok: false, via, status: r.status, error: I18N.t('wiz.smokeNoReply') };
-    const answered = r.headers.get('x-omniroute-model') || j?.model || model;
-    logLine('[průvodce] zkouška appky:', via, answered, `${Date.now() - t0} ms`);
-    return { ok: true, via, model: answered, ms: Date.now() - t0, reply: reply.slice(0, 120) };
+    return { ok: true, via, model: r.headers.get('x-omniroute-model') || j?.model || model, ms: Date.now() - t0, reply };
   } catch (e) {
     return { ok: false, via, error: e.name === 'TimeoutError' ? I18N.t('wiz.smokeTimeout') : e.message };
   }
+}
+async function wizardSmoke() {
+  const r = await oneAnswer('max', [{ role: 'user', content: I18N.t('main.testPrompt') }]);
+  if (r.ok) { logLine('[průvodce] zkouška appky:', r.via, r.model, `${r.ms} ms`); r.reply = r.reply.slice(0, 120); }
+  return r;
+}
+/** Help chat (src/help/answer.js): levný model z tieru Fast odpoví podle podrobné verze nápovědy. */
+async function helpAsk(q, history) {
+  const plans = (await agents.state().catch(() => ({ list: [] }))).list.map((a) => `${a.name} ${a.state === 'in' ? (a.on ? 'signed in and on' : 'signed in, switched off') : a.state === 'missing' ? 'not installed' : 'not signed in'}`).join(', ');
+  const keys = Object.values(settings.providers || {}).filter((p) => p?.key && p.enabled !== false).length;
+  const r = await require('./help/answer').answer(q, { en: I18N.lang === 'en', history: Array.isArray(history) ? history : [], state: `version ${app.getVersion()}; free keys saved: ${keys}; subscriptions: ${plans}`,
+    chat: async (messages) => { const a = await oneAnswer('low', messages, { maxTokens: 1500, ms: 45000 }); if (!a.ok) throw new Error(a.error); logLine('[nápověda]', a.via, a.model, `${a.ms} ms`); return { text: a.reply, model: a.model }; } });
+  if (r.why) logLine('[nápověda] bez modelu:', r.why);
+  return { page: r.page, text: r.text, offline: !!r.offline };
 }
 
 // zkouška klíče: průvodce, okno Poskytovatelé i Nastavení (src/keyTest.js řekne výsledek lidsky)
@@ -4015,7 +4133,7 @@ function startOcEvents() {
             const ev = buf.slice(0, i);
             buf = buf.slice(i + 2);
             const line = ev.split('\n').find((l) => l.startsWith('data:'));
-            if (line) { if (/"step-finish"/.test(line)) sawModelActivity = true; try { const obj = JSON.parse(line.slice(5)); const pl = obj && obj.payload; if (obj?.directory && obj.directory !== 'global') ocOpened.add(obj.directory); ocPendingAsks = it62ApplyAskEvent(ocPendingAsks, pl); if (pl && pl.type === 'session.status') { const st = pl.properties && pl.properties.status; if (st && st.type && st.type !== 'idle') ocLastBusyEvAt = Date.now(); if (st?.type === 'idle' && ocWin && !ocWin.isDestroyed()) ocWin.webContents.send('oc:idle', pl.properties.sessionID); } autoAllow(base, obj); summarize(obj); monitor.onOcEvent(obj); doneNotice.onEvent(obj); if (fullLog) fullLog.ocEvent(obj); } catch {} }
+            if (line) { if (/"step-finish"/.test(line)) sawModelActivity = true; try { const obj = JSON.parse(line.slice(5)); const pl = obj && obj.payload; if (obj?.directory && obj.directory !== 'global') ocOpened.add(obj.directory); ocPendingAsks = it62ApplyAskEvent(ocPendingAsks, pl); threadActivity.update(pl); if (pl && pl.type === 'session.status') { const st = pl.properties && pl.properties.status; if (st && st.type && st.type !== 'idle') ocLastBusyEvAt = Date.now(); if (st?.type === 'idle' && ocWin && !ocWin.isDestroyed()) ocWin.webContents.send('oc:idle', pl.properties.sessionID); } autoAllow(base, obj); summarize(obj); monitor.onOcEvent(obj); doneNotice.onEvent(obj); if (fullLog) fullLog.ocEvent(obj); } catch {} }
           }
         }
       } catch {}
@@ -4032,8 +4150,10 @@ function startOcEvents() {
         try {
           const dirQ = '?directory=' + encodeURIComponent(ocCwd());
           const gj = async (p) => (await ocGet(base.replace(/\/?$/, '/') + p + dirQ, 4000)).json();
-          rebuilt = it68RebuildPendingAsks(await gj('question'), await gj('permission'));
-        } catch {}
+          const questions = await gj('question'), permissions = await gj('permission');
+          rebuilt = it68RebuildPendingAsks(questions, permissions);
+          threadActivity.reconnect(rebuilt ? questions.concat(permissions) : []);
+        } catch { threadActivity.reconnect(); }
         if (rebuilt) {
           // IT 79: logovat i při stejném stavu (dřív jen při změně velikosti → úspěšný rebuild byl
           // neviditelný v logu → end-to-end test rebuildu nemohl nic tvrdit; lekce IT 30: stav bez
@@ -4045,6 +4165,7 @@ function startOcEvents() {
           ocPendingAsks = new Set();
         }
       } else if (ocPendingAsks.size) {
+        threadActivity.reconnect();
         logLine('[opencode] event stream obnoven → reset nevyřízených žádostí:', ocPendingAsks.size);
         ocPendingAsks = new Set();
       }
@@ -4555,7 +4676,16 @@ app.on('will-quit', () => { try { agents.stop(); } catch {} try { webBridge?.clo
 // Proč Zdarma skončila: 8. 11. 0.12.11 po 50 s zmizela a log neřekl nic (zavřené okno? pád?).
 let quitting = false;
 app.on('before-quit', () => { quitting = true; try { folderTrust.adopt(); } catch {} usageTracker?.flush(); logLine('[app] ukončení (before-quit)'); });
-app.on('before-quit', () => { quotas?.write(); });
+app.on('before-quit', () => { workbench?.close(); quotas?.write(); });
+// Servery k náhledu, které spustil agent, skončí s appkou (src/guard/launch.mjs). Jinak drží port a složku projektu do restartu počítače.
+process.env.CZEK_APP_PID = String(process.pid);
+let launchMod = null; import('./guard/launch.mjs').then((m) => { launchMod = m; }).catch(() => {});
+app.on('before-quit', () => {
+  try {
+    const script = launchMod?.stopServers(process.pid), bash = script && (process.platform === 'win32' ? findGitBash() : '/bin/bash');
+    if (bash) { require('child_process').spawn(bash, ['-c', script], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); logLine('[app] servery k náhledu ukončeny'); }
+  } catch (e) { logLine('[app] servery k náhledu:', e.message); }
+});
 app.on('render-process-gone', (_e, wc, d) => logLine('[app] renderer skončil', d?.reason, d?.exitCode, wc?.getURL?.() || ''));
 app.on('child-process-gone', (_e, d) => logLine('[app] podproces skončil', d?.type, d?.reason, d?.exitCode, d?.name || ''));
 process.on('uncaughtException', (e) => { try { logLine('[app] nezachycená chyba', e?.stack || String(e)); } catch {} });

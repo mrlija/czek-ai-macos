@@ -19,6 +19,8 @@ const { backupProject } = require('./projectBackup');
 const MENU_KEYS = ['wizard', 'keys', 'models', 'omni', 'reload', 'skills', 'shareStats', 'publicTier', 'bench', 'fullLog', 'monitor', 'design', 'openLogs', 'selfReport', 'caveman', 'bypass', 'presets', 'teacherDefault', 'zen', 'race', 'allSkills', 'about', 'quit', 'classicLayout', 'claudeLook', 'reloadPage', 'zoomIn', 'zoomOut', 'zoomReset', 'fullscreen', 'devtools'].map((k) => 'menu.' + k);
 const EVERY = 5 * 60e3;
 
+let helpMarks = null; const helpShots = () => (helpMarks ||= JSON.parse(fs.readFileSync(path.join(__dirname, 'help', 'shots.json'), 'utf8')));
+
 function createPanel(app) {
   const S = () => app.settings();
   let running = null;
@@ -316,6 +318,10 @@ function createPanel(app) {
     if (op === 'applyUpdate') return typeof app.applyUpdate === 'function' ? app.applyUpdate() : { ok: false };
       // účty s předplatným (ChatGPT, GitHub Copilot…): přihlašuje OpenCode v prohlížeči uživatele, src/ocAccounts.js
       if (op === 'usage') return await app.usage();
+      // nápověda (src/ocHelp.js): texty a polohy značek, obrázek na vyžádání, odpověď help chatu
+      if (op === 'help') { const en = app.I18N.lang === 'en'; return { ...require('./help/topics').pages(en), shots: helpShots()[en ? 'en' : 'cs'] || {} }; }
+      if (op === 'helpShot') { const id = String(arg?.id || ''); if (!/^[a-z-]{2,20}$/.test(id)) return {}; try { return { src: 'data:image/webp;base64,' + fs.readFileSync(path.join(__dirname, 'help', 'img', `${id}.${app.I18N.lang === 'en' ? 'en' : 'cs'}.${arg.theme === 'light' ? 'light' : 'dark'}.webp`)).toString('base64') }; } catch { return {}; } }
+      if (op === 'helpAsk') return await app.helpAsk(String(arg?.q || '').slice(0, 600), arg?.history);
       if (op === 'tiers') return app.tiersNow ? await app.tiersNow() : { tiers: [] };
       if (op === 'setup') return setupState();
       if (op === 'setupAt') { setupAt = arg || null; return {}; }
@@ -332,7 +338,11 @@ function createPanel(app) {
       if (op === 'agentOn' || op === 'agentOff') { await app.agents.toggle(String(arg), op === 'agentOn'); return await app.agents.state(); }
       if (op === 'agentLogin') { app.agents.login(String(arg)); return await app.agents.state(); }
       if (op === 'agentCancel') { app.agents.cancelLogin(String(arg)); return await app.agents.state(); }
-      if (op === 'agentInstall') { app.openInstall(String(arg)); return await app.agents.state(); }
+      if (op === 'agentInstall' || op === 'agentUpdate' || op === 'agentLogout') { app.agents[{ agentInstall: 'install', agentUpdate: 'update', agentLogout: 'logout' }[op]](String(arg)); return await app.agents.state(); }
+      if (op === 'agentPage') { app.openInstall(String(arg)); return await app.agents.state(); }
+      if (op === 'agentCode') { app.agents.loginCode(String(arg?.id), String(arg?.secret || '')); return await app.agents.state(); }
+      if (op === 'agentTerminal') return await app.programTerminal(arg || {});
+      if (op === 'agentTerminalWaits') return { waits: app.programWaiting() };
       if (op === 'accounts') return app.accounts ? sawAccounts(await app.accounts.state()) : { ready: false, list: [] };
       if (op === 'accountLogin') { await app.accounts.login(String(arg)); return sawAccounts(await app.accounts.state()); }
       if (op === 'accountCode') { await app.accounts.submit(String(arg?.id), arg?.code); return sawAccounts(await app.accounts.state()); }

@@ -53,8 +53,8 @@ function page(en) {
     },
     plans: () => {
       const list = accounts?.list || [], progs = programs?.list || [], on = list.some((a) => a.connected) || progs.some((a) => a.on);
-      const prog = (a) => el('div', { 'data-item': true, 'data-agent': a.id }, el('div', {}, el('b', {}, a.name), el('p', {}, a.waiting ? L('Finish signing in in your browser.', 'Dokonči přihlášení v prohlížeči.') : a.state === 'in' ? a.plan + ' · ' + a.models.slice(0, 3).join(', ') : a.state === 'missing' ? L(`Not on this computer yet · ${a.plans}`, `V počítači zatím není · ${a.plans}`) : a.state === 'api' ? L('Set to paid API, sign in with your plan', 'Nastavený na placené API, přihlas se plánem') : a.plans)),
-        a.waiting ? btn(L('Cancel', 'Zrušit'), () => loadPrograms('agentCancel', a.id)) : a.state === 'in' ? toggle(a.name, a.on, () => loadPrograms(a.on ? 'agentOff' : 'agentOn', a.id)) : a.state === 'missing' ? btn(L('Download page', 'Stránka ke stažení'), () => loadPrograms('agentInstall', a.id)) : btn(L('Sign in', 'Přihlásit'), () => loadPrograms('agentLogin', a.id)));
+      const prog = (a) => el('div', { 'data-item': true, 'data-agent': a.id }, el('div', {}, el('b', {}, a.who && a.who !== a.name ? a.who + ' · ' + a.name : a.name), el('p', {}, a.job?.kind === 'install' ? L('Installing the official program…', 'Instaluji oficiální program…') : a.waiting ? L('Finish signing in in your browser.', 'Dokonči přihlášení v prohlížeči.') : a.state === 'in' ? a.plan + ' · ' + a.models.slice(0, 3).join(', ') : a.state === 'missing' ? L(`Not on this computer yet · ${a.plans}`, `V počítači zatím není · ${a.plans}`) : a.state === 'api' ? L('Set to paid API, sign in with your plan', 'Nastavený na placené API, přihlas se plánem') : a.plans)),
+        a.job ? btn(L('Cancel', 'Zrušit'), () => loadPrograms('agentCancel', a.id)) : a.state === 'in' ? toggle(a.name, a.on, () => loadPrograms(a.on ? 'agentOff' : 'agentOn', a.id)) : a.state === 'missing' ? btn(L('Install and sign in', 'Nainstalovat a přihlásit'), () => loadPrograms('agentInstall', a.id)) : btn(L('Sign in', 'Přihlásit'), () => loadPrograms('agentLogin', a.id)));
       return {
         lead: L('Do you pay for one of these? Switch it on and pick it right in the chat. It uses the limits of your plan, not the paid API. You sign in on the service\'s own page.', 'Platíš si něco z toho? Zapni to a vybereš si to přímo v chatu. Čerpá limity tvého plánu, ne placené API. Přihlášení proběhne na stránce služby.'),
         body: [el('div', { 'data-list': true }, progs.length ? progs.map(prog) : el('p', { 'data-dim': true }, L('Loading…', 'Načítám…'))), el('h2', {}, L('Models signed in through OpenCode', 'Modely přihlášené přes OpenCode')), ...(!accounts ? [el('p', { 'data-dim': true }, L('Loading…', 'Načítám…'))] : !list.length ? [el('p', { 'data-dim': true }, L('Sign-in is available once the chat is running.', 'Přihlášení půjde, jakmile poběží chat.')), btn(L('Try again', 'Zkusit znovu'), loadAccounts)]
@@ -134,7 +134,7 @@ function page(en) {
       el('div', { 'data-line': true }, btn(L('Open the page', 'Otevřít stránku'), () => ask('keyUrl', k.id)), input, btn(L('Save and check', 'Uložit a ověřit'), save, { 'data-main': true })), say));
   }
   let progTimer = 0;
-  async function loadPrograms(op = 'agents', arg) { const r = await ask(op, arg); if (r?.list) programs = r; clearTimeout(progTimer); if (root && at === 'plans' && programs?.list.some((a) => a.waiting)) progTimer = setTimeout(() => loadPrograms(), 2500); if (at === 'plans') draw(); }
+  async function loadPrograms(op = 'agents', arg) { const r = await ask(op, arg); if (r?.list) programs = r; clearTimeout(progTimer); if (root && at === 'plans' && programs?.list.some((a) => a.job)) progTimer = setTimeout(() => loadPrograms(), 2500); if (at === 'plans') draw(); }
   async function loadAccounts(op = 'accounts', arg) { const r = await ask(op, arg); accounts = r && r.list ? r : { list: accounts?.list || [], error: r?.error }; clearTimeout(timer); if (root && at === 'plans' && accounts.list.some((a) => a.waiting)) timer = setTimeout(() => loadAccounts(), 2500); await reload(); if (at === 'plans') draw(); }
   async function runTest() { smoke = { busy: true }; draw(); const r = await ask('setupTest'); smoke = { ok: !!r?.ok, text: r?.text || r?.error || '' }; await reload(); if (at === 'test') draw(); }
   function type(text) {
@@ -174,10 +174,10 @@ function page(en) {
   document.addEventListener('focusin', (e) => { if (root?.isConnected && !root.contains(e.target) && !e.target.closest?.('dialog, [data-czek-br]')) (root.querySelector('h1') || root).focus({ preventScroll: true }); });
 
   // ---------------------------------------------------------------- připomínka nad polem zprávy
-  let bar = null;
+  let bar = null, muted = false; // zavřená křížkem zůstane pryč, i když pak dorazí starší odpověď o stavu
   const boxOf = () => (document.querySelector('[data-component="prompt-input"], [aria-label="Prompt"]') || document.querySelector('form [contenteditable="true"]'))?.closest('form')?.parentElement || null;
   function place() {
-    if (root || !info?.remind) { bar?.remove(); bar = null; return; }
+    if (root || muted || !info?.remind) { bar?.remove(); bar = null; return; }
     const box = boxOf(); if (!box) return;
     const missing = info.steps.filter((s) => !s.done).map((s) => SHORT[s.id]), key = missing.join();
     if (!bar || bar.dataset.key !== key) {
@@ -185,13 +185,14 @@ function page(en) {
         el('span', { 'data-pips': true, 'aria-hidden': 'true' }, info.steps.map((s) => el('i', { 'data-on': s.done }))),
         el('p', {}, el('b', {}, L('You are not using czek-ai to the full.', 'Nevyužíváš czek-ai naplno.')), ' ', L('Still to set up: ', 'Zbývá nastavit: ') + missing.join(', ') + '.'),
         btn(L('Finish setup', 'Dokončit nastavení'), () => open(), { 'data-remind-go': true }),
-        btn('×', async () => { info.remind = false; place(); await ask('setupLater'); }, { 'data-remind-hide': true, title: L('Hide until the next start', 'Skrýt do dalšího spuštění'), 'aria-label': L('Hide until the next start', 'Skrýt do dalšího spuštění') }));
+        btn('×', async () => { muted = true; place(); await ask('setupLater'); }, { 'data-remind-hide': true, title: L('Hide until the next start', 'Skrýt do dalšího spuštění'), 'aria-label': L('Hide until the next start', 'Skrýt do dalšího spuštění') }));
       old?.remove();
     }
     const target = document.querySelector('[data-czek-result]') || box; // řádek s výsledkem práce zůstává těsně u pole
     if (bar.nextElementSibling !== target) target.before(bar);
   }
-  async function refresh() { const r = await ask('setup'); if (r && !r.error) info = r; place(); return info; }
+  let asked = 0; // platí jen poslední vyžádaná odpověď
+  async function refresh() { const n = ++asked, r = await ask('setup'); if (n === asked && r && !r.error) info = r; place(); return info; }
   setInterval(() => { if (!document.hidden) place(); }, 700); setInterval(() => { if (!document.hidden && !root) refresh(); }, 30000);
   window.__czekOpenSetup = open; window.__czekSetupRefresh = refresh;
   sure('setup').then((r) => { if (r) info = r; place(); if (r?.at) open(r.at); else if (r?.auto) { const t0 = Date.now(), w = () => { if (boxOf() || Date.now() - t0 > 20000) { ask('setupSeen'); open(); } else setTimeout(w, 400); }; w(); } });

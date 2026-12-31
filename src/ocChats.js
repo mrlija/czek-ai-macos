@@ -8,6 +8,15 @@
 // šířka nenastavuje přes něj.
 // chatsScript() vkládá main.js do stránky (executeJavaScript), CHATS_CSS je součást LOOK_CSS v ocLook.js.
 
+const workspaceCore = require('./workspaceCore');
+const installWorkspace = require('./ocWorkspace');
+const installQuick = require('./ocQuick');
+const worktrees = require('./ocWorktrees');
+const workbench = require('./workbench/renderer');
+const threadList = require('./workbench/threads');
+const { installQueue } = require('./ocQueue');
+const { internal } = require('./guard/task-kind.cjs');
+
 const TEXT = {
   cs: {
     search: 'Hledat', newChat: 'Nový chat', addProject: 'Přidat projekt', newAgentIn: 'Nový agent v',
@@ -17,7 +26,7 @@ const TEXT = {
     missingProject: 'Složka projektu už neexistuje.', symlinkProject: 'Složku projektu nelze použít přes symbolický odkaz.',
     protectedProject: 'Tuto složku nelze použít jako projekt.',
     chats: 'Chaty', projects: 'Projekty', showMore: 'Více', showLess: 'Méně', empty: 'Zatím žádné chaty',
-    loading: 'Načítám chaty…', settings: 'Nastavení', help: 'Pomoc', profile: 'Profil',
+    loading: 'Načítám chaty…', settings: 'Nastavení', help: 'Nápověda', profile: 'Profil',
     more: 'Zobrazit všechno', less: 'Skrýt podrobnosti', running: 'pracuje',
     resize: 'Tažením změníš šířku, dvojklik vrátí výchozí', now: 'teď', month: 'měs',
     back: 'Zpět', forward: 'Vpřed',
@@ -38,7 +47,7 @@ const TEXT = {
 };
 
 // Běží ve stránce (serializuje se přes toString), nesmí používat nic z okolí.
-function page(T) {
+function page(T, core, initWorkspace, initQuick, initQueue, initWorktrees, initWorkbench, initThreads) {
   if (window.__czekChats) return;
   window.__czekChats = true;
   const en = T.chats === 'Chats';
@@ -55,6 +64,24 @@ function page(T) {
     e.append(...kids);
     return e;
   };
+  const PIN_KEY = 'czek.pinnedChats';
+  const pinned = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(PIN_KEY) || '[]');
+    if (Array.isArray(saved)) for (const id of saved) if (typeof id === 'string') pinned.add(id);
+  } catch {}
+  const pin = id => {
+    if (pinned.has(id)) pinned.delete(id); else pinned.add(id);
+    try { localStorage.setItem(PIN_KEY, JSON.stringify([...pinned])); } catch {}
+    tick();
+  };
+  const href = c => `/${b64(c.directory)}/session${c.id ? '/' + encodeURIComponent(c.id) : ''}`;
+  function go(url) {
+    if (url === location.pathname) return;
+    // Use the same navigation as the sidebar so OpenCode owns drafts and route transitions.
+    const a = el('a', { href: url, hidden: '' });
+    document.body.append(a); a.click(); a.remove();
+  }
   const iconSvg = (...parts) => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     for (const [key, value] of Object.entries({
@@ -142,7 +169,6 @@ function page(T) {
         else {
           manualProjects = Array.isArray(savedProjects.value?.added) ? savedProjects.value.added : [];
           hiddenProjects = Array.isArray(savedProjects.value?.hidden) ? savedProjects.value.hidden : [];
-          document.querySelectorAll('[data-czek-chats]').forEach((root) => { root.czekKey = ''; });
         }
       } catch (error) {
         if (isCurrent()) showProjectError(error);
@@ -282,7 +308,7 @@ function page(T) {
     const settingsAt = (s) => (window.__czekOpenSettings ? window.__czekOpenSettings(s) : railClick(nav, 'settings-gear'));
     settingsGear.addEventListener('click', () => settingsAt('general'));
     item(T.settings, () => settingsAt('general'));
-    item(T.help, () => railClick(nav, 'help'));
+    item(T.help, () => (window.__czekOpenHelp ? window.__czekOpenHelp() : railClick(nav, 'help')));
     profile.addEventListener('click', () => { if (menu.hidden) openAt(); else close(true); });
     profile.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -308,9 +334,18 @@ function page(T) {
         : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
       items[next]?.focus({ preventScroll: true });
     });
+    const newChat = el('a', { 'data-czek-new': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.newChat));
+    const row = (item, action, attrs, title, text) => {
+      if (!action) return item;
+      const b = el('button', { type: 'button', ...attrs, 'aria-label': title, title }, el('i', { 'aria-hidden': 'true' }), text);
+      b.onclick = action;
+      return el('div', { 'data-czek-row': '' }, item, b);
+    };
     const root = el('div', { 'data-czek-chats': '' },
-      el('a', { 'data-czek-new': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, T.newChat)),
-      addFolder,
+      row(newChat, trees?.show, { 'data-czek-trees': '' }, trees?.title, ''),
+      row(addFolder, tools?.agents, { 'data-czek-agents': '', 'aria-keyshortcuts': 'Control+Shift+J' },
+        tx('Parallel agents', 'Souběžní agenti') + ' · Ctrl Shift J', tx('Agents', 'Agenti')),
+      threads.control(),
       el('div', { 'data-czek-list': '' }),
       el('div', { 'data-czek-foot': '' }, menu, profile, settingsGear));
     nav.append(root);
@@ -441,6 +476,8 @@ function page(T) {
         await chatRequest(chat, 'PATCH', { title: name });
         await load();
       }],
+      [pinned.has(chat.id) ? tx('Unpin', 'Odepnout') : tx('Pin', 'Připnout'), async () => pin(chat.id)],
+      ...threads.menu(chat),
       [tx('Export', 'Exportovat'), async () => {
         const info = await chatRequest(chat, 'GET');
         const messages = await chatRequest(chat, 'GET', null, '/message');
@@ -456,6 +493,7 @@ function page(T) {
       [tx('Delete…', 'Smazat…'), async () => {
         if (!await confirmChat(`${tx('Delete chat?', 'Smazat chat?')} ${chat.title}`, tx('Delete', 'Smazat'))) return;
         await chatRequest(chat, 'DELETE');
+        if (pinned.has(chat.id)) pin(chat.id);
         if (here().id === chat.id) location.assign(`/${b64(chat.directory)}/session`);
         else await load();
       }],
@@ -476,30 +514,58 @@ function page(T) {
     showActionMenu([[T.removeFromSidebar, () => removeProjectFromSidebar(dir), 'remove']], trigger, point, showProjectError, 'project');
   }
 
+  const activity = new Map();
+  window.addEventListener('czek:threads', event => {
+    try {
+      const { waiting, running, errors } = JSON.parse(event.detail);
+      activity.clear();
+      for (const id of running) activity.set(id, 'running');
+      for (const id of errors) activity.set(id, 'error');
+      for (const [id] of waiting) activity.set(id, 'waiting');
+    } catch {}
+  });
+  window.dispatchEvent(new Event('czek:threads-ready'));
   const isBusy = (id, dir) => {
     const type = dir && busyDir === dir && performance.now() < busyUntil ? busy[id]?.type : null;
     return type === 'busy' || type === 'retry';
   };
   const paintBusy = (entry, id, dir) => {
-    if (isBusy(id, dir)) {
+    const state = activity.get(id);
+    if (state === 'waiting' || state === 'error') {
+      const label = state === 'waiting' ? tx('Needs your reply', 'Čeká na odpověď') : tx('Task failed', 'Úloha selhala');
+      if (entry.state !== state) {
+        entry.badge?.remove();
+        entry.badge = el('i', { 'data-cw-state': state, title: label, 'aria-label': label, role: 'img' }, state === 'waiting' ? '?' : '!');
+        entry.link.append(entry.badge);
+      }
+      entry.state = state; return;
+    }
+    if (entry.state) { entry.badge?.remove(); entry.badge = null; entry.state = ''; }
+    if (state === 'running' || isBusy(id, dir)) {
       if (!entry.badge) { entry.badge = el('i', { 'data-czek-busy': '', title: T.running }); entry.link.append(entry.badge); }
     } else if (entry.badge) { entry.badge.remove(); entry.badge = null; }
   };
   const fill = (root) => {
     const cur = here();
+    const { visible, mode, version, marked } = threads.collect(root, chats);
     const dirs = [];
     const hidden = (dir) => hiddenProjects.some((candidate) => sameDir(candidate, dir));
     const remember = (dir) => { if (dir && !isRootDir(dir) && !hidden(dir) && !dirs.some((item) => sameDir(item, dir))) dirs.push(dir); };
-    remember(cur.dir);
-    for (const c of chats) remember(c.directory);
-    for (const p of projects) remember(p.worktree || p.directory);
-    for (const dir of manualProjects) remember(dir);
-    const latest = (dir) => chats.reduce((t, c) => sameDir(c.directory, dir) ? Math.max(t, c.time.updated) : t, 0);
+    const shownChats = visible.filter(c => !hidden(c.directory));
+    const rest = shownChats.filter(c => !pinned.has(c.id));
+    if (mode === 'open') remember(cur.dir);
+    for (const c of rest) remember(c.directory);
+    if (mode === 'open') {
+      for (const p of projects) remember(p.worktree || p.directory);
+      for (const dir of manualProjects) remember(dir);
+    }
+    const latest = (dir) => rest.reduce((t, c) => sameDir(c.directory, dir) ? Math.max(t, c.time.updated) : t, 0);
     dirs.sort((a, b) => (sameDir(a, cur.dir) ? -1 : sameDir(b, cur.dir) ? 1 : latest(b) - latest(a)));
-    const expanded = (dir) => Object.hasOwn(openFolders, dir) ? !!openFolders[dir] : sameDir(dir, cur.dir) || (!cur.dir && dir === dirs[0]);
+    const expanded = (dir) => Object.hasOwn(openFolders, dir) ? !!openFolders[dir] : mode !== 'open' || sameDir(dir, cur.dir) || (!cur.dir && dir === dirs[0]);
     const LIMIT = 8;
     // čas chatu se při práci agenta mění pořád; překreslit jen když se změní složka, pořadí nebo popisek stáří
-    const key = JSON.stringify([cur, dirs, manualProjects, hiddenProjects, openFolders, moreIn, chats.map((c) => [c.id, c.directory, c.title, ago(c.time.updated)])]);
+    const key = JSON.stringify([cur, dirs, manualProjects, hiddenProjects, openFolders, moreIn, mode, version, marked,
+      [...pinned], shownChats.map((c) => [c.id, c.directory, c.title, ago(c.time.updated)])]);
     if (root.czekKey === key) {
       for (const [id, entry] of root.czekBusyLinks) paintBusy(entry, id, cur.dir);
       return;
@@ -519,12 +585,13 @@ function page(T) {
     const focusId = focusRow && focusRow.getAttribute('data-czek-chat-id');
     if (menuInList) closeChatMenu();
     let nextFocus;
-    const nodes = [el('h3', {}, T.projects)];
+    const nodes = [];
     const makeRow = (c) => {
       const a = el('a', { href: `/${b64(c.directory)}/session/${c.id}`, title: `${c.title}\n${c.directory}`,
         'aria-haspopup': 'menu', 'aria-expanded': 'false' },
         el('span', {}, c.title), el('small', {}, ago(c.time.updated)));
       if (c.id === cur.id) a.setAttribute('aria-current', 'page');
+      threads.decorate(a, c);
       const entry = { link: a, badge: null };
       root.czekBusyLinks.set(c.id, entry);
       paintBusy(entry, c.id, cur.dir);
@@ -543,8 +610,14 @@ function page(T) {
       });
       return row;
     };
-    for (const folderDir of dirs) {
-      const mine = chats.filter((c) => sameDir(c.directory, folderDir));
+    if (shownChats.some(c => pinned.has(c.id))) {
+      nodes.push(el('h3', {}, tx('Pinned', 'Připnuté')));
+      for (const c of shownChats) if (pinned.has(c.id)) nodes.push(makeRow(c));
+    }
+    if (mode === 'open') nodes.push(el('h3', {}, T.projects));
+    if (mode === 'projects') threads.group(nodes, rest, makeRow);
+    else for (const folderDir of dirs) {
+      const mine = rest.filter((c) => sameDir(c.directory, folderDir));
       const open = expanded(folderDir);
       const group = el('div', { 'data-czek-folder-group': '', 'data-dir': folderDir });
       const head = el('button', { type: 'button', 'data-czek-folder': '', 'aria-expanded': String(open), 'aria-haspopup': 'menu',
@@ -589,7 +662,7 @@ function page(T) {
       }
       nodes.push(group);
     }
-    if (!dirs.length) nodes.splice(1, 0, el('p', {}, known ? T.empty : T.loading));
+    if (!dirs.length && !shownChats.length) nodes.push(el('p', {}, known ? T.empty : T.loading));
     list.replaceChildren(...nodes);
     list.scrollTop = scroll;
     if (focusId) (nextFocus || add).focus({ preventScroll: true });
@@ -717,8 +790,33 @@ function page(T) {
     }
   }
 
+  const queue = initQueue({ el, tx, here });
+  const review = initWorkspace({ el, tx, core, here, go, href,
+    busy: id => activity.get(id) === 'running' || activity.get(id) === 'waiting' || isBusy(id, here().dir),
+  });
+  const trees = initWorktrees({ el, tx, here, go, href, chats: () => chats, activity });
+  const tools = initWorkbench({ el, tx, here, go, href, load, review, trees, activity, chats: () => chats, core, pin, pinned });
+  const threads = initThreads({ el, tx, here, tick, activity, folder, tools });
+  const projectTools = el('div', { 'data-czek-project-tools': '' });
+  if (trees && tools) {
+    const branch = el('button', { type: 'button', title: trees.title, 'aria-label': trees.title, 'data-czek-trees': '' }, el('i', { 'aria-hidden': 'true' }));
+    branch.onclick = trees.show;
+    const agents = tx('Agents', 'Agenti');
+    const launch = el('button', { type: 'button', title: agents + ' · Ctrl Shift J', 'aria-label': agents,
+      'aria-keyshortcuts': 'Control+Shift+J', 'data-czek-agents': '' }, el('i', { 'aria-hidden': 'true' }), el('span', {}, agents));
+    launch.onclick = tools.agents;
+    projectTools.append(branch, launch);
+  }
+  const quick = initQuick({ el, tx, core, here, T, href, go, pin, pinned, review, trees, tools,
+    chats: () => [...chats.filter(c => pinned.has(c.id)), ...chats.filter(c => !pinned.has(c.id))],
+    activity,
+    busy: id => activity.get(id) === 'running' || (!activity.has(id) && isBusy(id, here().dir)),
+  });
+
   function tick() {
     slimContext();
+    const left = document.querySelector('header > div.grid > div:first-child');
+    if (left && projectTools.childElementCount && projectTools.parentElement !== left) left.append(projectTools);
     document.querySelectorAll('[data-component="sidebar-nav-desktop"], [data-component="sidebar-nav-mobile"]').forEach((nav) => {
       const root = nav.querySelector(':scope > [data-czek-chats]') || build(nav);
       syncSidebar(nav);
@@ -727,6 +825,7 @@ function page(T) {
     navWidth();
     ensureBar();
     syncSessionActions();
+    review.sync(); quick.sync(); queue.sync(); tools?.sync();
     const side = document.getElementById('review-panel');
     if (side && !side.querySelector(':scope > [data-czek-grip]')) grip(side);
   }
@@ -739,8 +838,13 @@ function page(T) {
   load();
 }
 
-const CHATS_CSS = `
+const CHATS_CSS = require('./ocWorkspaceStyle') + worktrees.css + workbench.css + `
 [data-czek-chats] { display: none; }
+[data-czek-project-tools]{display:flex;align-items:center;gap:3px;flex-shrink:0;-webkit-app-region:no-drag;app-region:no-drag;margin-left:4px}
+[data-czek-project-tools] button{border:0;border-radius:6px;display:inline-flex;align-items:center;gap:6px;padding:0 7px;height:28px;background:none;color:var(--text-weak);font:inherit;cursor:pointer}
+[data-czek-project-tools] button:hover{background:var(--surface-base-hover);color:var(--text-strong)}
+body:has([data-component="sidebar-nav-desktop"][data-czek-open]) [data-czek-project-tools]{display:none}
+@media(max-width:1050px){[data-czek-project-tools] span{display:none}}
 [data-czek-open] > [data-czek-chats] {
   position: absolute;
   inset: 0;
@@ -763,6 +867,7 @@ const CHATS_CSS = `
 [data-czek-chats] span, [data-czek-chats] a, [data-czek-folder] { white-space: nowrap; }
 [data-czek-chats] button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
 [data-czek-chats] a { color: inherit; text-decoration: none; }
+[data-czek-row] [data-czek-add-folder] { min-width: 0; flex: 1; }
 [data-czek-new], [data-czek-add-folder], [data-czek-folder] {
   display: flex;
   flex-shrink: 0;
@@ -885,6 +990,8 @@ const CHATS_CSS = `
 [data-czek-list] a small { flex-shrink: 0; font-size: 11px; color: var(--text-weaker); }
 [data-czek-chat-row] { display: flex; align-items: center; height: 30px; flex-shrink: 0; border-radius: 6px; }
 [data-czek-chat-row] a { flex: 1; min-width: 0; height: 100%; }
+[data-czek-chat-row] [data-cw-state] { flex:none;display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;font:600 11px/1 system-ui;background:var(--czek-accent-weak);color:var(--text-interactive-base); }
+[data-czek-chat-row] [data-cw-state=error] { color:var(--syntax-critical,#f39c90);background:color-mix(in srgb,currentColor 16%,transparent); }
 [data-czek-chat-row]:has(a[aria-current="page"]) { background: var(--surface-base-active); }
 [data-czek-settings-gear] {
   display: grid;
@@ -1036,6 +1143,7 @@ html[data-czek-sidebar-open] [data-czek-forward] {
 }
 `;
 
-const chatsScript = (lang) => `(${page})(${JSON.stringify(TEXT[lang] || TEXT.cs)});`;
+const chatsScript = (lang) => `(${page})(${JSON.stringify(TEXT[lang] || TEXT.cs)},
+  (${workspaceCore})(${internal}), ${installWorkspace}, ${installQuick}, ${installQueue}, ${worktrees.installWorktrees}, ${workbench.script}, ${threadList});`;
 
 module.exports = { CHATS_CSS, chatsScript };

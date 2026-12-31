@@ -14,7 +14,8 @@ function fixture(){
  const add={setAttribute(){},querySelector:()=>({})};
  const root={querySelector:q=>q==='[data-czek-list]'?list:add,querySelectorAll:()=>[]};
  const row=id=>({id,title:id,directory:id.slice(-1),time:{updated:Date.now()}});
- const c={location,AbortController,performance:{now:()=>now},setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:now+ms});return timerId;},clearTimeout:id=>timers.delete(id),localStorage:{getItem:()=>null,setItem(){}},document,menuButton:null,T:{projects:'Projects',openFolder:'Open folder',showMore:'More',showLess:'Less',now:'now',month:'mo',newChat:'New chat'},el,tx:s=>s,folder:s=>s,b64:s=>s,sameDir:(a,b)=>a===b,root,
+ const threads={collect:(_root,chats)=>({visible:chats,mode:'open',version:0,marked:0}),decorate(){},group(){}}; // filtry seznamu má test/app-workbench.js
+ const c={threads,pinned:new Set(),activity:new Map(),location,AbortController,performance:{now:()=>now},setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:now+ms});return timerId;},clearTimeout:id=>timers.delete(id),localStorage:{getItem:()=>null,setItem(){}},document,menuButton:null,T:{projects:'Projects',openFolder:'Open folder',showMore:'More',showLess:'Less',now:'now',month:'mo',newChat:'New chat'},el,tx:s=>s,folder:s=>s,b64:s=>s,sameDir:(a,b)=>a===b,root,
   here:()=>({dir:directory(),id:location.pathname.split('/')[3]||''}),tick:()=>c.fillActual(root),
   window:{__ZDARMA__:{projectFolders:async()=>({ok:true,value:{added:[],hidden:[]}})}},fetch:async(url,options)=>{
    calls.push(url);signals.push(options?.signal);
